@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { useShortcut } from "../shortcuts";
 import { useAppState, useDispatch } from "../state/context";
 import type { Activity, DetailToast } from "../state/store";
+import { unwrapCodeFence } from "../utils/description";
 import { pillFor } from "../utils/pill";
 import { formatClock } from "../utils/time";
 import { formatTitle } from "../utils/title";
@@ -414,7 +415,7 @@ function ReportTab() {
 				</div>
 				{r.vulnerability_information ? (
 					<Markdown
-						source={r.vulnerability_information}
+						source={unwrapCodeFence(r.vulnerability_information)}
 						attachments={r.attachments}
 						class="body-text"
 					/>
