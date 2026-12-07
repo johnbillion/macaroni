@@ -78,6 +78,7 @@ export const api = {
 	getSettings: () => call<Settings>("get_settings"),
 	setTriageWorkingDir: (dir: string | null) => call<Settings>("set_triage_working_dir", { dir }),
 	setTriagePrompt: (prompt: string | null) => call<Settings>("set_triage_prompt", { prompt }),
+	setTriageBotActor: (actor: string | null) => call<Settings>("set_triage_bot_actor", { actor }),
 	// Record that the pre-run data-training notice has been confirmed, so it isn't shown again.
 	acknowledgeAiNotice: () => call<Settings>("acknowledge_ai_notice"),
 	getDefaultTriagePrompt: () => call<string>("get_default_triage_prompt"),

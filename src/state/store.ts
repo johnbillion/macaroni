@@ -22,6 +22,8 @@ export type Settings = {
 	triage_working_dir: string | null;
 	triage_prompt: string | null;
 	ai_notice_acknowledged: boolean;
+	// The HackerOne username the triage bot comments as. Null until set — there's no default.
+	triage_bot_actor: string | null;
 };
 
 export type Organization = { id: string; handle: string };
@@ -48,7 +50,18 @@ export type ReportSummary = {
 	// Marked not eligible for a bounty by the program. HackerOne records this only as an activity
 	// on the report detail, so the local DB derives it per row rather than storing it.
 	bounty_ineligible: boolean;
+	// Parsed from the triage bot's latest comment. Null when no bot is set or the report predates it.
+	triage_bot: TriageBotVerdict | null;
 };
+
+export type TriageBotVerdict =
+	| { verdict: "duplicate" }
+	| { verdict: "informative" }
+	| { verdict: "not-applicable" }
+	| { verdict: "valid"; severity: "low" | "medium" | "high" | "critical" | null }
+	| { verdict: "needs-human" }
+	| { verdict: "pending" }
+	| { verdict: "indeterminate" };
 
 export type UserRef = {
 	id: string;
@@ -305,6 +318,7 @@ export type AppState = {
 	triageWorkingDir: string | null;
 	// Null means no override — the app's shipped template is in use.
 	triagePrompt: string | null;
+	triageBotActor: string | null;
 	// Whether the one-time "report contents are sent to Claude" notice has been confirmed. Gates
 	// the first triage and duplicate-check run of the app's lifetime, not of each session.
 	aiNoticeAcknowledged: boolean;
@@ -398,6 +412,7 @@ export type Action =
 	| { type: "SETTINGS_LOADED"; settings: Settings }
 	| { type: "TRIAGE_WORKING_DIR_SET"; dir: string | null }
 	| { type: "TRIAGE_PROMPT_SET"; prompt: string | null }
+	| { type: "TRIAGE_BOT_ACTOR_SET"; actor: string | null }
 	| { type: "AI_NOTICE_ACKNOWLEDGED" }
 	| { type: "BOOTSTRAP_REQUESTED" }
 	| { type: "BOOTSTRAP_SUCCEEDED"; orgs: Organization[] }
@@ -534,6 +549,7 @@ export const initialState: AppState = {
 	username: null,
 	triageWorkingDir: null,
 	triagePrompt: null,
+	triageBotActor: null,
 	aiNoticeAcknowledged: false,
 	bootstrap: { status: "idle" },
 	programsByOrg: {},
@@ -591,6 +607,7 @@ export function reducer(state: AppState, action: Action): AppState {
 				// account — keep them across a logout the same way panel layout survives.
 				triageWorkingDir: state.triageWorkingDir,
 				triagePrompt: state.triagePrompt,
+				triageBotActor: state.triageBotActor,
 				aiNoticeAcknowledged: state.aiNoticeAcknowledged,
 				view: state.view,
 				detailPlacement: state.detailPlacement,
@@ -603,12 +620,15 @@ export function reducer(state: AppState, action: Action): AppState {
 				...state,
 				triageWorkingDir: action.settings.triage_working_dir,
 				triagePrompt: action.settings.triage_prompt,
+				triageBotActor: action.settings.triage_bot_actor,
 				aiNoticeAcknowledged: action.settings.ai_notice_acknowledged,
 			};
 		case "TRIAGE_WORKING_DIR_SET":
 			return { ...state, triageWorkingDir: action.dir };
 		case "TRIAGE_PROMPT_SET":
 			return { ...state, triagePrompt: action.prompt };
+		case "TRIAGE_BOT_ACTOR_SET":
+			return { ...state, triageBotActor: action.actor };
 		case "AI_NOTICE_ACKNOWLEDGED":
 			return { ...state, aiNoticeAcknowledged: true };
 		case "BOOTSTRAP_REQUESTED":

@@ -8,6 +8,7 @@ mod hackerone;
 mod local_db;
 mod settings;
 mod sync;
+mod triage_bot;
 mod unlock;
 
 use std::collections::HashMap;
@@ -177,6 +178,7 @@ pub fn run() {
             commands::get_settings,
             commands::set_triage_working_dir,
             commands::set_triage_prompt,
+            commands::set_triage_bot_actor,
             commands::acknowledge_ai_notice,
             commands::pick_directory,
             commands::get_triage,

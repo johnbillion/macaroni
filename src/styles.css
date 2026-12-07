@@ -2153,6 +2153,24 @@ a[target="_blank"]::after {
 .th-triage {
 	width: 90px;
 }
+.th-triage-bot {
+	width: 120px;
+}
+.triage-bot-valid {
+	color: var(--low);
+}
+.triage-bot-needs-human {
+	color: var(--med);
+}
+.triage-bot-duplicate,
+.triage-bot-informative,
+.triage-bot-not-applicable {
+	color: var(--crit);
+}
+.triage-bot-pending,
+.triage-bot-indeterminate {
+	color: var(--text-3);
+}
 .triage-cell {
 	white-space: nowrap;
 }

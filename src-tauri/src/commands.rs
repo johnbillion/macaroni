@@ -135,6 +135,10 @@ pub async fn query_reports(
     ctx: State<'_, AppContext>,
     query: LocalQuery,
 ) -> AppResult<Vec<ReportListItem>> {
+    let query = LocalQuery {
+        triage_bot_actor: ctx.settings.load()?.triage_bot_actor,
+        ..query
+    };
     let hits = ctx.reports.query(&query)?;
     let Some(id) = query.keyword.as_deref().and_then(report_id_term) else {
         return Ok(hits);
@@ -142,7 +146,14 @@ pub async fn query_reports(
     if !hits.is_empty() {
         return Ok(hits);
     }
-    fetch_unmirrored_report(&*ctx.api, &*ctx.reports, &query.program_handle, id).await
+    fetch_unmirrored_report(
+        &*ctx.api,
+        &*ctx.reports,
+        &query.program_handle,
+        id,
+        query.triage_bot_actor.clone(),
+    )
+    .await
 }
 
 // A report-number search that misses the mirror asks HackerOne for the report: the backfill may
@@ -154,6 +165,7 @@ async fn fetch_unmirrored_report(
     store: &dyn ReportStore,
     program_handle: &str,
     id: &str,
+    triage_bot_actor: Option<String>,
 ) -> AppResult<Vec<ReportListItem>> {
     let detail = match api.get_report(id).await {
         Ok(detail) => detail,
@@ -173,6 +185,7 @@ async fn fetch_unmirrored_report(
     store.query(&LocalQuery {
         program_handle: program_handle.to_string(),
         keyword: Some(id.to_string()),
+        triage_bot_actor,
         ..Default::default()
     })
 }
@@ -546,6 +559,18 @@ pub async fn set_triage_working_dir(
 ) -> AppResult<Settings> {
     let mut settings = ctx.settings.load()?;
     settings.triage_working_dir = dir.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    ctx.settings.save(&settings)?;
+    Ok(settings)
+}
+
+// An empty/whitespace string (or null) clears it, which hides the triage bot's verdicts.
+#[tauri::command]
+pub async fn set_triage_bot_actor(
+    ctx: State<'_, AppContext>,
+    actor: Option<String>,
+) -> AppResult<Settings> {
+    let mut settings = ctx.settings.load()?;
+    settings.triage_bot_actor = actor.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     ctx.settings.save(&settings)?;
     Ok(settings)
 }
@@ -1215,7 +1240,7 @@ mod report_lookup_tests {
         let store = SqliteStore::in_memory();
         let api = OneReportApi(detail("31337", Some("wp")));
 
-        let hits = fetch_unmirrored_report(&api, &store, "wp", "31337")
+        let hits = fetch_unmirrored_report(&api, &store, "wp", "31337", None)
             .await
             .unwrap();
         assert_eq!(hits.len(), 1);
@@ -1229,7 +1254,7 @@ mod report_lookup_tests {
         let store = SqliteStore::in_memory();
         let api = OneReportApi(detail("31337", Some("wp")));
 
-        let hits = fetch_unmirrored_report(&api, &store, "wp", "999")
+        let hits = fetch_unmirrored_report(&api, &store, "wp", "999", None)
             .await
             .unwrap();
         assert!(hits.is_empty());
@@ -1241,7 +1266,7 @@ mod report_lookup_tests {
         let store = SqliteStore::in_memory();
         let api = OneReportApi(detail("31337", Some("elsewhere")));
 
-        let hits = fetch_unmirrored_report(&api, &store, "wp", "31337")
+        let hits = fetch_unmirrored_report(&api, &store, "wp", "31337", None)
             .await
             .unwrap();
         assert!(hits.is_empty());

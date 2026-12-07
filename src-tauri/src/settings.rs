@@ -21,6 +21,10 @@ pub struct Settings {
     pub triage_prompt: Option<String>,
     #[serde(default)]
     pub ai_notice_acknowledged: bool,
+    // The HackerOne username the triage bot comments as. No default: the inbox shows no bot
+    // verdicts until it's set.
+    #[serde(default)]
+    pub triage_bot_actor: Option<String>,
 }
 
 impl Settings {
@@ -97,12 +101,14 @@ mod tests {
                 triage_working_dir: Some("/tmp/wp".into()),
                 triage_prompt: Some("custom".into()),
                 ai_notice_acknowledged: true,
+                triage_bot_actor: Some("bot".into()),
             })
             .unwrap();
         let loaded = store.load().unwrap();
         assert_eq!(loaded.triage_working_dir.as_deref(), Some("/tmp/wp"));
         assert_eq!(loaded.triage_prompt(), "custom");
         assert!(loaded.ai_notice_acknowledged);
+        assert_eq!(loaded.triage_bot_actor.as_deref(), Some("bot"));
         let _ = std::fs::remove_file(&path);
     }
 }

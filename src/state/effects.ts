@@ -88,6 +88,19 @@ export async function setTriagePrompt(
 	}
 }
 
+export async function setTriageBotActor(
+	dispatch: Dispatch,
+	actor: string | null,
+): Promise<AppError | null> {
+	try {
+		const settings = await api.setTriageBotActor(actor);
+		dispatch({ type: "TRIAGE_BOT_ACTOR_SET", actor: settings.triage_bot_actor });
+		return null;
+	} catch (e) {
+		return asError(e);
+	}
+}
+
 // Confirm the data-training notice. Dispatched before the write lands so the run it gates isn't
 // held up; a failed write just means the notice appears once more on the next launch.
 export async function acknowledgeAiNotice(dispatch: Dispatch) {

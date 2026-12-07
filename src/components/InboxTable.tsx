@@ -6,7 +6,7 @@ import { api } from "../api/client";
 import { useShortcut } from "../shortcuts";
 import { useAppState, useDispatch } from "../state/context";
 import { buildReportsQuery, loadReports, startReportSync } from "../state/effects";
-import type { AppError, AssigneeRef, UserRef } from "../state/store";
+import type { AppError, AssigneeRef, TriageBotVerdict, UserRef } from "../state/store";
 import { formatBounty } from "../utils/money";
 import { pillFor } from "../utils/pill";
 import { formatRelativeTime } from "../utils/time";
@@ -28,6 +28,7 @@ const COLUMN_DEFS = [
 	{ key: "inboxes", label: "Inbox", defaultVisible: false },
 	{ key: "title", label: "Title", defaultVisible: true },
 	{ key: "triage", label: "Triage", defaultVisible: true },
+	{ key: "triage_bot", label: "Triage bot", defaultVisible: true },
 	{ key: "reporter", label: "Reporter", defaultVisible: false },
 	{ key: "assignee", label: "Assignee", defaultVisible: false },
 	{ key: "reference", label: "Reference", defaultVisible: false },
@@ -118,6 +119,24 @@ function renderPerson(person: UserRef | AssigneeRef | null) {
 			<span class="person-name">{label}</span>
 		</span>
 	);
+}
+
+const TRIAGE_BOT_LABEL: Record<TriageBotVerdict["verdict"], string> = {
+	duplicate: "DUPLICATE",
+	informative: "INFORMATIVE",
+	"not-applicable": "N/A",
+	valid: "VALID",
+	"needs-human": "NEEDS HUMAN",
+	pending: "PENDING",
+	indeterminate: "INDETERMINATE",
+};
+
+function TriageBotBadge({ verdict }: { verdict: TriageBotVerdict }) {
+	const label =
+		verdict.verdict === "valid" && verdict.severity
+			? `VALID – ${verdict.severity.toUpperCase()}`
+			: TRIAGE_BOT_LABEL[verdict.verdict];
+	return <span class={`triage-validity triage-bot-${verdict.verdict}`}>{label}</span>;
 }
 
 function formatReportError(error: AppError): string {
@@ -295,6 +314,7 @@ export function InboxTable() {
 						{visibility.inboxes ? <th class="th-inboxes">Inbox</th> : null}
 						{visibility.title ? <th class="th-title">Title</th> : null}
 						{visibility.triage ? <th class="th-triage">Triage</th> : null}
+						{visibility.triage_bot ? <th class="th-triage-bot">Triage bot</th> : null}
 						{visibility.reporter ? <th class="th-person">Reporter</th> : null}
 						{visibility.assignee ? <th class="th-person">Assignee</th> : null}
 						{visibility.reference ? <th>Reference</th> : null}
@@ -400,6 +420,11 @@ export function InboxTable() {
 											if (v === null) return <span class="triage-cell-empty">—</span>;
 											return <ValidityBadge validity={v} />;
 										})()}
+									</td>
+								) : null}
+								{visibility.triage_bot ? (
+									<td class="triage-cell">
+										{r.triage_bot ? <TriageBotBadge verdict={r.triage_bot} /> : null}
 									</td>
 								) : null}
 								{visibility.reporter ? <td class="person">{renderPerson(r.reporter)}</td> : null}

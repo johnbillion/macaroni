@@ -4,6 +4,7 @@ use crate::error::{AppError, AppResult};
 use crate::hackerone::{
     Activity, AssetRef, Attachment, ImageDimensions, InboxRef, ReportDetail, ReportSummary,
 };
+use crate::triage_bot;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -59,6 +60,10 @@ pub struct LocalQuery {
     // matches "source").
     #[serde(default)]
     pub whole_words: bool,
+    // The `triage_bot_actor` setting, filled in from settings rather than sent by the frontend.
+    // Unset means no triage bot column data.
+    #[serde(skip)]
+    pub triage_bot_actor: Option<String>,
 }
 
 // A row of the inbox list: the report's summary blob plus the one list-level fact that isn't in
@@ -71,6 +76,9 @@ pub struct ReportListItem {
     #[serde(flatten)]
     pub summary: ReportSummary,
     pub bounty_ineligible: bool,
+    // Derived on read from the triage bot's latest comment in the detail blob, like
+    // `bounty_ineligible`. Null when no bot is configured or the report predates it.
+    pub triage_bot: Option<triage_bot::Verdict>,
 }
 
 // The event kinds the discussion feed surfaces alongside comments and state changes: the moments
@@ -583,16 +591,28 @@ impl SqliteStore {
         let mut stmt = conn.prepare(sql).map_err(AppError::other)?;
         let rows = stmt
             .query_map(params_from_iter(binds.iter()), |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, bool>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                ))
             })
             .map_err(AppError::other)?;
         let mut out = Vec::new();
         for r in rows {
-            let (json, bounty_ineligible) = r.map_err(AppError::other)?;
+            let (json, bounty_ineligible, bot_comment, bot_first_comment_at) =
+                r.map_err(AppError::other)?;
             if let Some(summary) = summary_from_row(&json) {
+                let triage_bot = triage_bot::verdict_for(
+                    bot_comment.as_deref(),
+                    &summary.created_at,
+                    bot_first_comment_at.as_deref(),
+                );
                 out.push(ReportListItem {
                     summary,
                     bounty_ineligible,
+                    triage_bot,
                 });
             }
         }
@@ -729,19 +749,46 @@ impl ReportStore for SqliteStore {
 
     fn query(&self, q: &LocalQuery) -> AppResult<Vec<ReportListItem>> {
         let c = self.conn.lock().unwrap();
+        let mut binds: Vec<String> = vec![q.program_handle.clone()];
+        let bot_columns = match &q.triage_bot_actor {
+            Some(actor) => {
+                binds.push(actor.clone());
+                let bot_comment = |activity: &str| {
+                    format!(
+                        "json_extract({activity}, '$.type') = 'comment'
+                         AND json_extract({activity}, '$.actor.username') = ?2
+                         AND json_extract({activity}, '$.message') LIKE '%{}%'",
+                        triage_bot::COMMENT_MARKER
+                    )
+                };
+                // The second column doesn't depend on the row, so SQLite runs it once per query.
+                format!(
+                    "(SELECT json_extract(value, '$.message')
+                      FROM json_each(detail_json, '$.activities')
+                      WHERE {}
+                      ORDER BY json_extract(value, '$.created_at') DESC LIMIT 1),
+                     (SELECT MIN(json_extract(a.value, '$.created_at'))
+                      FROM reports r2, json_each(r2.detail_json, '$.activities') a
+                      WHERE r2.program_handle = ?1 AND {})",
+                    bot_comment("value"),
+                    bot_comment("a.value"),
+                )
+            }
+            None => "NULL, NULL".to_string(),
+        };
         let mut sql = format!(
             "SELECT {SUMMARY_JOINED},
                     EXISTS (SELECT 1 FROM json_each(detail_json, '$.activities')
-                            WHERE json_extract(value, '$.kind') = 'not-eligible-for-bounty')
+                            WHERE json_extract(value, '$.kind') = 'not-eligible-for-bounty'),
+                    {bot_columns}
              FROM reports WHERE program_handle = ?1",
         );
-        let mut binds: Vec<String> = vec![q.program_handle.clone()];
 
         // A search that is nothing but a report number is a lookup of that one report, not a
         // filter: every other facet is ignored so it's found whatever state, severity, assignee,
         // or inbox it has.
         if let Some(id) = q.keyword.as_deref().and_then(report_id_term) {
-            sql.push_str(" AND id = ?2");
+            sql.push_str(&format!(" AND id = ?{}", binds.len() + 1));
             binds.push(id.to_string());
             return self.query_rows(&c, &sql, &binds);
         }
@@ -2332,6 +2379,65 @@ mod tests {
         };
         assert!(by_id("1"));
         assert!(!by_id("2"));
+    }
+
+    #[test]
+    fn triage_bot_verdict_comes_from_its_latest_comment() {
+        let triage_bot_comment = |id: &str, created_at: &str, message: &str| {
+            let mut c = comment(id, created_at, message, true);
+            if let Activity::Comment { actor, .. } = &mut c {
+                actor.as_mut().unwrap().username = "bot".into();
+            }
+            c
+        };
+        let s = store();
+        let mut fresh = summary("1", "Fresh", "new", None);
+        fresh.created_at = "2026-11-01T00:00:00.000Z".into();
+        // Filed after the bot's first comment on report 1, so it's waiting on a verdict.
+        let mut waiting = summary("2", "Waiting", "new", None);
+        waiting.created_at = "2026-11-01T02:00:00.000Z".into();
+        s.upsert_summaries("wp", &[fresh.clone(), waiting]).unwrap();
+        s.upsert_detail(&detail_with_activities(
+            &fresh,
+            vec![
+                triage_bot_comment(
+                    "c1",
+                    "2026-11-01T01:00:00.000Z",
+                    "Bot auto-triage could not reach a verdict (NEEDS-HUMAN). …",
+                ),
+                triage_bot_comment(
+                    "c2",
+                    "2026-11-02T01:00:00.000Z",
+                    "Bot auto-triage — **Verdict: Duplicate**",
+                ),
+                // Someone else quoting the bot doesn't count.
+                comment(
+                    "c3",
+                    "2026-11-03T01:00:00.000Z",
+                    "Bot auto-triage — **Verdict: Informative**",
+                    true,
+                ),
+            ],
+        ))
+        .unwrap();
+
+        let verdicts = |actor: Option<&str>| {
+            s.query(&LocalQuery {
+                program_handle: "wp".into(),
+                triage_bot_actor: actor.map(Into::into),
+                ..Default::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.summary.id, r.triage_bot))
+            .collect::<HashMap<_, _>>()
+        };
+        let rows = verdicts(Some("bot"));
+        assert_eq!(rows["1"], Some(crate::triage_bot::Verdict::Duplicate));
+        assert_eq!(rows["2"], Some(crate::triage_bot::Verdict::Pending));
+        let rows = verdicts(None);
+        assert_eq!(rows["1"], None);
+        assert_eq!(rows["2"], None);
     }
 
     #[test]

@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
 import { useAppState, useDispatch } from "../state/context";
-import { logOut, saveCredentials, setTriagePrompt } from "../state/effects";
+import {
+	buildReportsQuery,
+	loadReports,
+	logOut,
+	saveCredentials,
+	setTriageBotActor,
+	setTriagePrompt,
+} from "../state/effects";
 import { type AppError, THEME_STORAGE_KEY, type Theme } from "../state/store";
 import { LogOutDialog } from "./LogOutDialog";
 import { TriagePromptField } from "./TriagePromptField";
@@ -31,6 +38,7 @@ export function Settings({ open, onClose }: Props) {
 	const [error, setError] = useState<AppError | null>(null);
 	const [defaultPrompt, setDefaultPrompt] = useState<string | null>(null);
 	const [promptDraft, setPromptDraft] = useState<string | null>(null);
+	const [botActor, setBotActor] = useState("");
 
 	useEffect(() => {
 		const dialog = ref.current;
@@ -38,13 +46,14 @@ export function Settings({ open, onClose }: Props) {
 		if (open && !dialog.open) {
 			setUsername(state.username ?? "");
 			setToken("");
+			setBotActor(state.triageBotActor ?? "");
 			setError(null);
 			setConfirmingLogOut(false);
 			dialog.showModal();
 		} else if (!open && dialog.open) {
 			dialog.close();
 		}
-	}, [open, state.username]);
+	}, [open, state.username, state.triageBotActor]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -71,6 +80,7 @@ export function Settings({ open, onClose }: Props) {
 	const usernameEdited = username !== (state.username ?? "");
 	const credentialsEntered = Boolean(username && token);
 	const promptEdited = promptDraft != null && promptDraft !== savedPrompt;
+	const botActorEdited = botActor.trim() !== (state.triageBotActor ?? "");
 
 	const onSubmit = async (e: Event) => {
 		e.preventDefault();
@@ -79,8 +89,19 @@ export function Settings({ open, onClose }: Props) {
 			setError({ kind: "other", message: "Enter the matching API token to change the username." });
 			return;
 		}
-		if (!credentialsEntered && !promptEdited) return;
+		if (!credentialsEntered && !promptEdited && !botActorEdited) return;
 		setSubmitting(true);
+		if (botActorEdited) {
+			const err = await setTriageBotActor(dispatch, botActor.trim() || null);
+			if (err) {
+				setSubmitting(false);
+				setError(err);
+				return;
+			}
+			// The bot's verdicts come from the inbox query, so re-run it in the background.
+			const query = buildReportsQuery(state);
+			if (query) loadReports(dispatch, query, false);
+		}
 		if (promptEdited) {
 			const err = await setTriagePrompt(
 				dispatch,
@@ -187,6 +208,18 @@ export function Settings({ open, onClose }: Props) {
 						</div>
 					</fieldset>
 					<TriageWorkingDirField />
+					<label>
+						<span>Triage bot username</span>
+						<input
+							type="text"
+							autocomplete="off"
+							spellcheck={false}
+							placeholder="Not set"
+							value={botActor}
+							onInput={(e) => setBotActor(e.currentTarget.value)}
+							disabled={busy}
+						/>
+					</label>
 					<TriagePromptField
 						value={promptDraft}
 						defaultPrompt={defaultPrompt}
@@ -206,7 +239,9 @@ export function Settings({ open, onClose }: Props) {
 						<button
 							type="submit"
 							class="button button-primary"
-							disabled={busy || !(credentialsEntered || promptEdited || usernameEdited)}
+							disabled={
+								busy || !(credentialsEntered || promptEdited || usernameEdited || botActorEdited)
+							}
 						>
 							{submitting ? "Saving…" : "Save"}
 						</button>
