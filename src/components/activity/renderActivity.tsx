@@ -5,6 +5,7 @@ import { formatMoney } from "../../utils/money";
 import { pillFor, stateFromBugKind } from "../../utils/pill";
 import { formatTitle } from "../../utils/title";
 import { Avatar } from "../Avatar";
+import { CopyButton } from "../CopyButton";
 import { AttachmentGallery, Markdown, referencedAttachmentIds } from "../Markdown";
 import { RelativeTime } from "../RelativeTime";
 import { ReportLink } from "../ReportLink";
@@ -413,6 +414,7 @@ export function renderActivity(
 					)}
 					<RelativeTime iso={activity.created_at} />
 				</span>
+				{hasMessage && <CopyButton text={message} label="Copy markdown" class="msg-action" />}
 			</div>
 			{(hasMessage || extraAttachments.length > 0) && (
 				<div class="msg-bubble">

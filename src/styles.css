@@ -987,6 +987,7 @@ input[type="radio"] {
    overlay (.markdown pre .code-copy, .markdown-image-control) float over content. */
 .dh-action,
 .section-action,
+.msg-action,
 .markdown pre .code-copy,
 .markdown pre .code-toggle,
 .markdown-image-control {
@@ -999,6 +1000,7 @@ input[type="radio"] {
 }
 .dh-action:hover,
 .section-action:hover,
+.msg-action:hover,
 .markdown pre .code-copy:hover,
 .markdown pre .code-toggle:hover,
 .markdown-image-control:hover {
@@ -1007,7 +1009,8 @@ input[type="radio"] {
 	color: var(--on-accent);
 }
 .dh-action,
-.section-action {
+.section-action,
+.msg-action {
 	background: var(--bg-2);
 	color: var(--text-2);
 }
