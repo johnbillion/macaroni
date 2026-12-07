@@ -24,16 +24,17 @@
 	--radius-md: 10px;
 	--radius-lg: 14px;
 
-	--state-new: #6d28d9;
-	--state-pending: #1e3a8a;
-	--state-needs-info: #1d4ed8;
-	--state-triaged: #b23a0a;
-	--state-retesting: #7a6000;
-	--state-duplicate: #92400e;
-	--state-informative: #566070;
-	--state-na: #bf1d1d;
-	--state-resolved: #0f7035;
-	--state-spam: #374151;
+	/* HackerOne's own state colours, shared by both themes. */
+	--state-new: #854ba8;
+	--state-pending: #083bb5;
+	--state-needs-info: #639bef;
+	--state-triaged: #da8437;
+	--state-retesting: #ebb44d;
+	--state-duplicate: #a28364;
+	--state-informative: #cccccc;
+	--state-na: #c04c4e;
+	--state-resolved: #6c963a;
+	--state-spam: #555555;
 	--bg: #ffffff;
 	--bg-0: #e3e4ec;
 	--bg-1: #f3f4f8;
@@ -103,17 +104,6 @@ html.dark {
 	--shadow-md: 0 8px 24px rgba(0, 0, 0, 0.55);
 	--shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.68), 0 4px 12px rgba(0, 0, 0, 0.5);
 	--shadow-pane: -10px 0 28px rgba(0, 0, 0, 0.28);
-
-	--state-new: #b39cff;
-	--state-pending: #7aa5ff;
-	--state-needs-info: #93c5fd;
-	--state-triaged: #fb923c;
-	--state-retesting: #facc15;
-	--state-duplicate: #d19a5c;
-	--state-informative: #cdd2d9;
-	--state-na: #f87171;
-	--state-resolved: #4ade80;
-	--state-spam: #9ca3af;
 }
 
 * {
@@ -818,45 +808,43 @@ input[type="radio"] {
 	white-space: nowrap;
 	flex-shrink: 0;
 
+	/* Several state colours are too light (or, in dark mode, too dark) to pass
+	   AA as text, so the label is pulled halfway toward the text colour while
+	   the border and fill keep the true state colour. */
+	&:is(.new, .pending, .needs, .triaged, .retesting, .dup, .informative, .na, .resolved, .spam) {
+		color: color-mix(in oklab, var(--pill-state), var(--text) 50%);
+		border-color: var(--pill-state);
+		background: color-mix(in srgb, var(--pill-state) 18%, transparent);
+	}
 	&.new {
-		color: var(--state-new);
-		border-color: var(--state-new);
+		--pill-state: var(--state-new);
 	}
 	&.pending {
-		color: var(--state-pending);
-		border-color: var(--state-pending);
+		--pill-state: var(--state-pending);
 	}
 	&.needs {
-		color: var(--state-needs-info);
-		border-color: var(--state-needs-info);
+		--pill-state: var(--state-needs-info);
 	}
 	&.triaged {
-		color: var(--state-triaged);
-		border-color: var(--state-triaged);
+		--pill-state: var(--state-triaged);
 	}
 	&.retesting {
-		color: var(--state-retesting);
-		border-color: var(--state-retesting);
+		--pill-state: var(--state-retesting);
 	}
 	&.dup {
-		color: var(--state-duplicate);
-		border-color: var(--state-duplicate);
+		--pill-state: var(--state-duplicate);
 	}
 	&.informative {
-		color: var(--state-informative);
-		border-color: var(--state-informative);
+		--pill-state: var(--state-informative);
 	}
 	&.na {
-		color: var(--state-na);
-		border-color: var(--state-na);
+		--pill-state: var(--state-na);
 	}
 	&.resolved {
-		color: var(--state-resolved);
-		border-color: var(--state-resolved);
+		--pill-state: var(--state-resolved);
 	}
 	&.spam {
-		color: var(--state-spam);
-		border-color: var(--state-spam);
+		--pill-state: var(--state-spam);
 	}
 }
 
