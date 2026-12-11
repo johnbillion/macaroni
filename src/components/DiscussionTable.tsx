@@ -16,13 +16,18 @@ function scrollRowIntoView(activityId: string) {
 	if (row instanceof HTMLElement) row.scrollIntoView({ block: "nearest" });
 }
 
-const HIDE_TEAM_STORAGE_KEY = "macaroni.discussion.hideTeam";
+type HideMode = "none" | "triageBot" | "team";
 
-function loadHideTeam(): boolean {
+const HIDE_STORAGE_KEY = "macaroni.discussion.hide";
+const LEGACY_HIDE_TEAM_STORAGE_KEY = "macaroni.discussion.hideTeam";
+
+function loadHideMode(): HideMode {
 	try {
-		return localStorage.getItem(HIDE_TEAM_STORAGE_KEY) === "true";
+		const stored = localStorage.getItem(HIDE_STORAGE_KEY);
+		if (stored === "none" || stored === "triageBot" || stored === "team") return stored;
+		return localStorage.getItem(LEGACY_HIDE_TEAM_STORAGE_KEY) === "true" ? "team" : "none";
 	} catch {
-		return false;
+		return "none";
 	}
 }
 
@@ -40,12 +45,18 @@ export function DiscussionTable() {
 	const dispatch = useDispatch();
 	const handle = state.filters.programHandle;
 
-	const [hideTeam, setHideTeam] = useState(loadHideTeam);
+	const [storedHideMode, setHideMode] = useState(loadHideMode);
 	useEffect(() => {
 		try {
-			localStorage.setItem(HIDE_TEAM_STORAGE_KEY, String(hideTeam));
+			localStorage.setItem(HIDE_STORAGE_KEY, storedHideMode);
 		} catch {}
-	}, [hideTeam]);
+	}, [storedHideMode]);
+	const triageBot = state.triageBotActor;
+	// Clearing the triage bot setting leaves nothing to hide, so that mode falls back to showing all.
+	const hideMode = storedHideMode === "triageBot" && !triageBot ? "none" : storedHideMode;
+	const hideTeam = hideMode === "team";
+	// The team mode hides the bot too, so the options narrow the feed step by step.
+	const hideTriageBot = hideMode !== "none" && !!triageBot;
 
 	const members = handle ? state.teamMembersByProgram[handle] : undefined;
 	const teamMemberIds = useMemo(
@@ -69,8 +80,8 @@ export function DiscussionTable() {
 	// when team activity is hidden or shown, or from the toolbar's refresh button.
 	useEffect(() => {
 		if (!handle) return;
-		loadDiscussion(dispatch, handle, hiddenActorIds);
-	}, [handle, hiddenActorIds, dispatch]);
+		loadDiscussion(dispatch, handle, hiddenActorIds, hideTriageBot);
+	}, [handle, hiddenActorIds, hideTriageBot, triageBot, dispatch]);
 
 	const onSelect = (reportId: string, activityId: string) => {
 		dispatch({ type: "REPORT_SELECTED", reportId, focusActivityId: activityId });
@@ -103,7 +114,7 @@ export function DiscussionTable() {
 					<button
 						type="button"
 						class="retry-btn"
-						onClick={() => loadDiscussion(dispatch, handle, hiddenActorIds)}
+						onClick={() => loadDiscussion(dispatch, handle, hiddenActorIds, hideTriageBot)}
 					>
 						Try again
 					</button>
@@ -113,7 +124,11 @@ export function DiscussionTable() {
 		if (items.length === 0) {
 			return (
 				<div class="placeholder">
-					{hideTeam ? "No activity outside the program team." : "No activity."}
+					{hideTeam
+						? "No activity outside the program team."
+						: hideTriageBot
+							? `No activity from anyone but ${triageBot}.`
+							: "No activity."}
 				</div>
 			);
 		}
@@ -191,7 +206,13 @@ export function DiscussionTable() {
 							class="retry-btn"
 							disabled={ready.pending}
 							onClick={() =>
-								loadDiscussion(dispatch, handle, hiddenActorIds, limit + DISCUSSION_PAGE_SIZE)
+								loadDiscussion(
+									dispatch,
+									handle,
+									hiddenActorIds,
+									hideTriageBot,
+									limit + DISCUSSION_PAGE_SIZE,
+								)
 							}
 						>
 							{ready.pending ? "Loading…" : `Load ${DISCUSSION_PAGE_SIZE} more`}
@@ -216,22 +237,33 @@ export function DiscussionTable() {
 					<div class="sync-indicator" role="status">
 						<span>List refresh paused</span>
 					</div>
-					<label class="toolbar-option">
-						<input
-							type="checkbox"
-							class="cb"
-							checked={hideTeam}
-							onChange={(e) => setHideTeam(e.currentTarget.checked)}
-						/>
-						Hide team activity
-					</label>
+					<fieldset class="toolbar-radios" aria-label="Activity shown">
+						{(
+							[
+								["none", "All activity"],
+								...(triageBot ? [["triageBot", `Hide ${triageBot} activity`]] : []),
+								["team", "Hide team activity"],
+							] as [HideMode, string][]
+						).map(([mode, label]) => (
+							<label key={mode} class="toolbar-option">
+								<input
+									type="radio"
+									name="discussion-hide"
+									value={mode}
+									checked={hideMode === mode}
+									onChange={() => setHideMode(mode)}
+								/>
+								{label}
+							</label>
+						))}
+					</fieldset>
 				</div>
 				{handle ? (
 					<button
 						type="button"
 						class="columns-menu-btn"
 						aria-label="Refresh discussion"
-						onClick={() => loadDiscussion(dispatch, handle, hiddenActorIds, limit)}
+						onClick={() => loadDiscussion(dispatch, handle, hiddenActorIds, hideTriageBot, limit)}
 					>
 						↻
 					</button>

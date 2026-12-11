@@ -130,6 +130,7 @@ pub trait ReportStore: Send + Sync {
         program_handle: &str,
         limit: i64,
         team_member_ids: &[String],
+        hidden_username: Option<&str>,
     ) -> AppResult<Vec<DiscussionItem>>;
     // Distinct inboxes across every report stored for a program, sorted by name. Drives the
     // sidebar inbox filter — HackerOne has no endpoint to enumerate a program's inboxes, so the
@@ -876,6 +877,7 @@ impl ReportStore for SqliteStore {
         program_handle: &str,
         limit: i64,
         team_member_ids: &[String],
+        hidden_username: Option<&str>,
     ) -> AppResult<Vec<DiscussionItem>> {
         let team_member_ids = serde_json::to_string(team_member_ids).map_err(AppError::other)?;
         let c = self.conn.lock().unwrap();
@@ -918,26 +920,30 @@ impl ReportStore for SqliteStore {
                        AND substr(coalesce(json_extract(a.value, '$.actor.username'), ''), 1, 3) <> 'h1_'
                        AND coalesce(json_extract(a.value, '$.actor.user_type'), '') <> 'automation'
                    )
+                   AND (?4 IS NULL OR coalesce(json_extract(a.value, '$.actor.username'), '') <> ?4)
                  ORDER BY json_extract(a.value, '$.created_at') DESC
                  LIMIT ?2"
             ))
             .map_err(AppError::other)?;
         let rows = stmt
-            .query_map(params![program_handle, limit, team_member_ids], |row| {
-                let json: String = row.get(2)?;
-                let activity = serde_json::from_str::<Activity>(&json).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        2,
-                        rusqlite::types::Type::Text,
-                        Box::new(e),
-                    )
-                })?;
-                Ok(DiscussionItem {
-                    report_id: row.get(0)?,
-                    report_title: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                    activity,
-                })
-            })
+            .query_map(
+                params![program_handle, limit, team_member_ids, hidden_username],
+                |row| {
+                    let json: String = row.get(2)?;
+                    let activity = serde_json::from_str::<Activity>(&json).map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            2,
+                            rusqlite::types::Type::Text,
+                            Box::new(e),
+                        )
+                    })?;
+                    Ok(DiscussionItem {
+                        report_id: row.get(0)?,
+                        report_title: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                        activity,
+                    })
+                },
+            )
             .map_err(AppError::other)?;
         let mut items = rows
             .collect::<Result<Vec<_>, _>>()
@@ -2314,7 +2320,7 @@ mod tests {
         assert_eq!(attachments[0].dimensions, None);
         assert_eq!(attachments[1].dimensions, None);
 
-        let feed = s.recent_discussion("wp", 10, &[]).unwrap();
+        let feed = s.recent_discussion("wp", 10, &[], None).unwrap();
         let Activity::Comment { attachments, .. } = &feed[0].activity else {
             panic!("expected the comment");
         };
@@ -2336,7 +2342,7 @@ mod tests {
             !raw.contains("dimensions"),
             "image size leaked into detail_json"
         );
-        let feed = s.recent_discussion("wp", 10, &[]).unwrap();
+        let feed = s.recent_discussion("wp", 10, &[], None).unwrap();
         let Activity::Comment { attachments, .. } = &feed[0].activity else {
             panic!("expected the comment");
         };
@@ -2477,7 +2483,7 @@ mod tests {
         ))
         .unwrap();
 
-        let rows = s.recent_discussion("wp", 100, &[]).unwrap();
+        let rows = s.recent_discussion("wp", 100, &[], None).unwrap();
         let ids: Vec<&str> = rows.iter().map(|c| activity_id(&c.activity)).collect();
         assert_eq!(ids, ["c2", "c3", "c1"]);
         assert_eq!(rows[0].report_id, "1");
@@ -2497,7 +2503,7 @@ mod tests {
         }
         assert_eq!(rows[1].report_id, "2");
 
-        let capped = s.recent_discussion("wp", 2, &[]).unwrap();
+        let capped = s.recent_discussion("wp", 2, &[], None).unwrap();
         assert_eq!(capped.len(), 2);
         assert_eq!(activity_id(&capped[0].activity), "c2");
     }
@@ -2524,7 +2530,7 @@ mod tests {
         .unwrap();
 
         let ids: Vec<String> = s
-            .recent_discussion("wp", 100, &[])
+            .recent_discussion("wp", 100, &[], None)
             .unwrap()
             .into_iter()
             .map(|c| activity_id(&c.activity).to_string())
@@ -2571,12 +2577,20 @@ mod tests {
 
         let team = ["t1", "t2", "t3"].map(String::from);
         let ids: Vec<String> = s
-            .recent_discussion("wp", 3, &team)
+            .recent_discussion("wp", 3, &team, None)
             .unwrap()
             .into_iter()
             .map(|c| activity_id(&c.activity).to_string())
             .collect();
         assert_eq!(ids, ["h1", "bot", "hacker"]);
+
+        let ids: Vec<String> = s
+            .recent_discussion("wp", 100, &[], Some("auto-x"))
+            .unwrap()
+            .into_iter()
+            .map(|c| activity_id(&c.activity).to_string())
+            .collect();
+        assert_eq!(ids, ["team", "h1", "hacker", "system"]);
     }
 
     #[test]
@@ -2633,7 +2647,7 @@ mod tests {
         .unwrap();
 
         let ids: Vec<String> = s
-            .recent_discussion("wp", 100, &[])
+            .recent_discussion("wp", 100, &[], None)
             .unwrap()
             .into_iter()
             .map(|c| activity_id(&c.activity).to_string())

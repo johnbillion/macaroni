@@ -200,9 +200,15 @@ pub async fn query_discussion(
     program_handle: String,
     limit: i64,
     team_member_ids: Vec<String>,
+    hide_triage_bot: bool,
 ) -> AppResult<Vec<DiscussionItem>> {
+    let bot = if hide_triage_bot {
+        ctx.settings.load()?.triage_bot_actor
+    } else {
+        None
+    };
     ctx.reports
-        .recent_discussion(&program_handle, limit, &team_member_ids)
+        .recent_discussion(&program_handle, limit, &team_member_ids, bot.as_deref())
 }
 
 // Distinct inboxes seen across all reports synced for a program, for the sidebar inbox filter.

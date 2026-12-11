@@ -538,6 +538,15 @@ input[type="radio"] {
 		border-width: 1.5px;
 	}
 }
+.toolbar-radios {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
 .toolbar-option {
 	display: flex;
 	align-items: center;

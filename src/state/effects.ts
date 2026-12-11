@@ -394,12 +394,13 @@ export async function loadDiscussion(
 	dispatch: Dispatch,
 	programHandle: string,
 	hiddenActorIds: string[],
+	hideTriageBot: boolean,
 	limit = DISCUSSION_PAGE_SIZE,
 ) {
 	const myId = ++discussionRequestId;
 	dispatch({ type: "DISCUSSION_REQUESTED", limit });
 	try {
-		const items = await api.queryDiscussion(programHandle, limit, hiddenActorIds);
+		const items = await api.queryDiscussion(programHandle, limit, hiddenActorIds, hideTriageBot);
 		if (myId !== discussionRequestId) return;
 		dispatch({ type: "DISCUSSION_SUCCEEDED", items, limit });
 	} catch (e) {
