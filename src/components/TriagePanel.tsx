@@ -448,15 +448,24 @@ function TriageFileRow({ reportId, path }: { reportId: string; path: string }) {
 
 export function TriageEventLog({ events, live }: { events: TriageEvent[]; live: boolean }) {
 	const ref = useRef<HTMLDivElement | null>(null);
+	// Follow new events only while the log is scrolled to the bottom, so scrolling up to read
+	// pauses it and scrolling back down resumes it.
+	const following = useRef(true);
 	useEffect(() => {
-		if (!live) return;
+		if (!live || !following.current) return;
 		const el = ref.current;
 		if (!el) return;
 		el.scrollTop = el.scrollHeight;
 	}, [events.length, live]);
+	const onScroll = () => {
+		const el = ref.current;
+		if (!el) return;
+		// A few pixels of slack, since fractional scroll positions rarely land exactly on the end.
+		following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+	};
 	const items = toLogItems(events);
 	return (
-		<div class="triage-log" ref={ref}>
+		<div class="triage-log" ref={ref} onScroll={onScroll}>
 			{items.map((item, i) => (
 				<TriageLogRow key={i} item={item} />
 			))}
