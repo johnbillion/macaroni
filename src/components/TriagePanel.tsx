@@ -77,7 +77,7 @@ function ResumeSession({ reportId, sessionId }: { reportId: string; sessionId: s
 	);
 }
 
-export function TriagePanel() {
+function TriagePanel() {
 	const state = useAppState();
 	const id = state.selectedReportId;
 
@@ -446,7 +446,7 @@ function TriageFileRow({ reportId, path }: { reportId: string; path: string }) {
 	);
 }
 
-export function TriageEventLog({ events, live }: { events: TriageEvent[]; live: boolean }) {
+function TriageEventLog({ events, live }: { events: TriageEvent[]; live: boolean }) {
 	const ref = useRef<HTMLDivElement | null>(null);
 	// Follow new events only while the log is scrolled to the bottom, so scrolling up to read
 	// pauses it and scrolling back down resumes it.

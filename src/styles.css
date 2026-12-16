@@ -470,36 +470,6 @@ input[type="radio"] {
 	cursor: pointer;
 }
 
-.view-item {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding: 6px 8px;
-	margin: 0 -8px;
-	border-radius: var(--radius-sm);
-	font-size: var(--fs-md);
-	cursor: pointer;
-	color: var(--text);
-}
-.view-item:hover { background: var(--hover-chrome); }
-.view-item.selected {
-	color: var(--on-accent);
-	background: var(--accent);
-	font-weight: 500;
-}
-.view-item .glyph {
-	width: 12px;
-	display: inline-block;
-	text-align: center;
-	color: var(--text-3);
-}
-.view-item:hover .glyph {
-	color: var(--text);
-}
-.view-item.selected .glyph {
-	color: var(--on-accent);
-}
-
 /* Inbox list */
 .inbox {
 	overflow-y: auto;
@@ -1034,13 +1004,6 @@ input[type="radio"] {
 	font-weight: 600;
 	margin-bottom: 14px;
 }
-.dh-byline {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	font-size: var(--fs-sm);
-	color: var(--text-2);
-}
 .avatar {
 	border-radius: 50%;
 	background: linear-gradient(135deg, #6a67ee, #4aa3ff);
@@ -1062,11 +1025,6 @@ input[type="radio"] {
 	gap: 6px;
 	vertical-align: middle;
 }
-.dh-byline b {
-	color: var(--info);
-	font-weight: 500;
-}
-
 .section {
 	padding: 18px 26px;
 	border-bottom: 1px solid var(--border);
@@ -1286,7 +1244,6 @@ a[target="_blank"]::after {
 .markdown-image-controls-reverse {
 	flex-direction: row-reverse;
 }
-.markdown-image-control-icon,
 .markdown-image-control-close {
 	display: inline-flex;
 	align-items: center;
@@ -1294,13 +1251,6 @@ a[target="_blank"]::after {
 	padding: 2px;
 	width: 22px;
 	height: 22px;
-}
-.markdown-image-control-icon svg {
-	width: 12px;
-	height: 12px;
-	display: block;
-}
-.markdown-image-control-close {
 	font-size: var(--fs-2xl);
 	line-height: 1;
 }
@@ -1359,10 +1309,6 @@ a[target="_blank"]::after {
 	flex-wrap: wrap;
 	gap: 4px 6px;
 }
-.warn-icon {
-	flex-shrink: 0;
-}
-
 .thread {
 	display: flex;
 	flex-direction: column;
@@ -1396,9 +1342,6 @@ a[target="_blank"]::after {
 }
 .msg.out .msg-author {
 	color: var(--accent);
-}
-.msg-role {
-	color: var(--text-3);
 }
 .msg-time {
 	display: inline-flex;
