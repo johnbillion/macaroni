@@ -83,7 +83,7 @@ When the official docs are ambiguous or contradicted by 4xx responses, cross-ref
 
 ## Triage sites
 
-`run_triage` gives each run its own WordPress Playground site (`src-tauri/src/playground.rs`). Playground isn't bundled. On first use, `npm install --ignore-scripts` puts the `@wp-playground/cli` version pinned in `CLI_VERSION` into `<app_data_dir>/playground`, and WP-CLI is downloaded next to it and checked against `WP_CLI_SHA256`. To upgrade either one, bump the constant (and the checksum) and try a triage run. The CLI runs with `HOME` set to `<app_data_dir>/playground/home`, so its download cache stays in the app's data folder too.
+The triage commands live in `src-tauri/src/triage.rs`. `run_triage` gives each run its own WordPress Playground site (`src-tauri/src/playground.rs`). Playground isn't bundled. On first use, `npm install --ignore-scripts` puts the `@wp-playground/cli` version pinned in `CLI_VERSION` into `<app_data_dir>/playground`, and WP-CLI is downloaded next to it and checked against `WP_CLI_SHA256`. To upgrade either one, bump the constant (and the checksum) and try a triage run. The CLI runs with `HOME` set to `<app_data_dir>/playground/home`, so its download cache stays in the app's data folder too.
 
 WordPress versions need no app change. `--wp=latest` asks wordpress.org on every boot. Playground caches `--wp=trunk` under a fixed name and never fetches it again, so trunk is passed as the nightly zip URL with the day number in the query string, which Playground caches per URL. Stale nightly zips are pruned after two days.
 

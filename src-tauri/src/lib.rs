@@ -9,6 +9,7 @@ mod local_db;
 mod playground;
 mod settings;
 mod sync;
+mod triage;
 mod triage_bot;
 mod unlock;
 
@@ -136,7 +137,6 @@ pub fn run() {
             local_db::exclude_from_backups(&db_path);
             let settings = Arc::new(FileSettingsStore::new(data_dir.join("settings.json")));
 
-            let triages = Arc::new(Mutex::new(HashMap::new()));
             let sync_running = Arc::new(AtomicBool::new(false));
             let sync_cancel = Arc::new(AtomicBool::new(false));
 
@@ -145,7 +145,7 @@ pub fn run() {
                 api,
                 reports,
                 settings,
-                triages,
+                triage_pids: Arc::new(Mutex::new(HashMap::new())),
                 sync_running,
                 sync_cancel,
             });
@@ -177,22 +177,22 @@ pub fn run() {
             commands::save_text_file,
             commands::save_zip_file,
             commands::get_settings,
-            commands::set_triage_prompt,
             commands::set_triage_bot_actor,
-            commands::acknowledge_ai_notice,
-            commands::get_triage,
-            commands::triage_resume_command,
-            commands::get_triage_site,
-            commands::get_triage_sites_summary,
-            commands::delete_triage_site,
-            commands::delete_all_triage_sites,
-            commands::get_triage_prompt,
-            commands::get_default_triage_prompt,
-            commands::list_triage_validity,
             commands::list_report_states,
-            commands::run_triage,
-            commands::stop_triage,
-            commands::delete_triage_file,
+            triage::get_triage,
+            triage::list_triage_validity,
+            triage::get_triage_prompt,
+            triage::get_default_triage_prompt,
+            triage::set_triage_prompt,
+            triage::acknowledge_ai_notice,
+            triage::run_triage,
+            triage::stop_triage,
+            triage::triage_resume_command,
+            triage::delete_triage_file,
+            triage::get_triage_site,
+            triage::get_triage_sites_summary,
+            triage::delete_triage_site,
+            triage::delete_all_triage_sites,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
