@@ -25,6 +25,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_urlencoded",
+ "sha2",
  "shlex",
  "tauri",
  "tauri-build",

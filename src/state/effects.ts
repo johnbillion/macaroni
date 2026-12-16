@@ -8,6 +8,7 @@ import type {
 	DuplicateInput,
 	TriageEvent,
 	TriageValidity,
+	TriageWpVersion,
 } from "./store";
 
 type Dispatch = (action: Action) => void;
@@ -57,21 +58,6 @@ export async function loadSettings(dispatch: Dispatch) {
 		dispatch({ type: "SETTINGS_LOADED", settings });
 	} catch {
 		// Non-fatal — settings fall back to their defaults (everything unset) until the next load.
-	}
-}
-
-// Persist the triage working directory and reflect it in state. Pass null (or an empty
-// string) to clear it back to "unset". Returns an error to the caller for surfacing inline.
-export async function setTriageWorkingDir(
-	dispatch: Dispatch,
-	dir: string | null,
-): Promise<AppError | null> {
-	try {
-		const settings = await api.setTriageWorkingDir(dir);
-		dispatch({ type: "TRIAGE_WORKING_DIR_SET", dir: settings.triage_working_dir });
-		return null;
-	} catch (e) {
-		return asError(e);
 	}
 }
 
@@ -491,14 +477,19 @@ export async function loadTriage(dispatch: Dispatch, reportId: string) {
 	}
 }
 
-export async function runTriage(dispatch: Dispatch, reportId: string, prompt: string) {
+export async function runTriage(
+	dispatch: Dispatch,
+	reportId: string,
+	prompt: string,
+	wpVersion: TriageWpVersion,
+) {
 	dispatch({ type: "TRIAGE_RUN_STARTED", reportId });
 	let unlisten: UnlistenFn | null = null;
 	try {
 		unlisten = await listen<TriageEvent>(`triage:event:${reportId}`, (e) => {
 			dispatch({ type: "TRIAGE_EVENT", reportId, event: e.payload });
 		});
-		const result = await api.runTriage(reportId, prompt);
+		const result = await api.runTriage(reportId, prompt, wpVersion);
 		dispatch({ type: "TRIAGE_RUN_SUCCEEDED", reportId, result });
 	} catch (e) {
 		dispatch({ type: "TRIAGE_RUN_FAILED", reportId, error: asError(e) });

@@ -12,7 +12,6 @@ import {
 import { type AppError, THEME_STORAGE_KEY, type Theme } from "../state/store";
 import { LogOutDialog } from "./LogOutDialog";
 import { TriagePromptField } from "./TriagePromptField";
-import { TriageWorkingDirField } from "./TriageWorkingDirField";
 
 type Props = {
 	open: boolean;
@@ -207,7 +206,6 @@ export function Settings({ open, onClose }: Props) {
 							))}
 						</div>
 					</fieldset>
-					<TriageWorkingDirField />
 					<label>
 						<span>Triage bot username</span>
 						<input

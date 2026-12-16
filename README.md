@@ -31,7 +31,6 @@ On launch the app asks for Touch ID (or your password) before it reads your cred
 
 1. Launch the app.
 2. Enter your HackerOne API username and token. They're stored securely in your macOS keychain.
-3. Open the settings and select the triage working directory. This should point to a trunk clone of the project source code.
 
 On first startup it'll take a few minutes for Macaroni to sync all the reports. Once they're all in, it only pulls in updates since the last sync. This happens periodically as well as when the app window gets refocused.
 
@@ -47,9 +46,13 @@ The tabs at the top left switch the main pane between the inbox and the discussi
 
 ### AI-powered triage
 
-A report can be triaged by AI from the "Triage" section near the top of the details pane of a report. This kicks off a Claude Code session in the background that will report back once it's made a determination. You may see Chrome briefly pop up in your dock when Playwright MCP spawns a headless instance. You can tweak the prompt before running the triage if necessary (eg. to remove cruft from the report or provide more specific instructions).
+A report can be triaged by AI from the "Triage" section near the top of the details pane of a report. This starts a fresh [WordPress Playground](https://wordpress.github.io/wordpress-playground/) site for the report, then kicks off a Claude Code session in the background that tries to reproduce the issue on that site and reports back once it's made a determination. You may see Chrome briefly pop up in your dock when Playwright MCP spawns a headless instance. You can tweak the prompt before running the triage if necessary (eg. to remove cruft from the report or provide more specific instructions).
 
 This can take a few minutes.
+
+When you start a triage you choose whether the site runs the latest WordPress release (the default) or trunk (the nightly build). Playground downloads WordPress when the site starts, so new releases are picked up without an app update, and the nightly is fetched again once a day. The first triage installs the Playground CLI and WP-CLI into the app's data folder, which takes a minute or two.
+
+Each report's site is kept in the app's data folder after its triage finishes, so the files it created and the `claude --resume` command still work. Sites are deleted a week after their last run. Outgoing email on the site isn't sent; it's saved as JSON files in the site's `wp-content/mail` folder.
 
 The prompt template that gets prepended to the report is editable in the app settings.
 
@@ -57,7 +60,7 @@ Prerequisites:
 
 1. Claude Code installed and available on the cli as `claude`
 2. Playwright MCP installed
-3. Directory to a local project clone configured in the app settings
+3. Node.js 20.18 or later, with `npm`
 
 ### AI-powered duplicate detection
 

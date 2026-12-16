@@ -13,6 +13,7 @@ import type {
 	Settings,
 	TeamMember,
 	TriageRecord,
+	TriageWpVersion,
 } from "../state/store";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -86,20 +87,19 @@ export const api = {
 	// The macOS system accent colour, for driving the theme's --accent / --on-accent vars.
 	getAccentColor: () => call<{ accent: string; on_accent: string }>("get_accent_color"),
 	getSettings: () => call<Settings>("get_settings"),
-	setTriageWorkingDir: (dir: string | null) => call<Settings>("set_triage_working_dir", { dir }),
 	setTriagePrompt: (prompt: string | null) => call<Settings>("set_triage_prompt", { prompt }),
 	setTriageBotActor: (actor: string | null) => call<Settings>("set_triage_bot_actor", { actor }),
 	// Record that the pre-run data-training notice has been confirmed, so it isn't shown again.
 	acknowledgeAiNotice: () => call<Settings>("acknowledge_ai_notice"),
 	getDefaultTriagePrompt: () => call<string>("get_default_triage_prompt"),
-	pickDirectory: () => call<string | null>("pick_directory"),
 	getTriage: (reportId: string) => call<TriageRecord | null>("get_triage", { reportId }),
 	// The pasteable terminal command for a finished triage run.
-	triageResumeCommand: (sessionId: string) => call<string>("triage_resume_command", { sessionId }),
+	triageResumeCommand: (reportId: string, sessionId: string) =>
+		call<string>("triage_resume_command", { reportId, sessionId }),
 	getTriagePrompt: (reportTitle: string, reportBody: string) =>
 		call<string>("get_triage_prompt", { reportTitle, reportBody }),
-	runTriage: (reportId: string, prompt: string) =>
-		call<TriageRecord>("run_triage", { reportId, prompt }),
+	runTriage: (reportId: string, prompt: string, wpVersion: TriageWpVersion) =>
+		call<TriageRecord>("run_triage", { reportId, prompt, wpVersion }),
 	stopTriage: (reportId: string) => call<boolean>("stop_triage", { reportId }),
 	// Ask an AI agent whether the supplied reports are duplicates of one another. `requestId` keys
 	// both the streamed event channel and the stop signal.

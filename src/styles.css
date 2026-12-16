@@ -1779,7 +1779,8 @@ a[target="_blank"]::after {
 	flex-wrap: wrap;
 	gap: 0.25rem 1rem;
 }
-.settings-card .radio-option {
+.settings-card .radio-option,
+.triage-wp-version .radio-option {
 	display: flex;
 	align-items: center;
 	gap: 0.4rem;
@@ -1872,40 +1873,6 @@ a[target="_blank"]::after {
 	justify-content: flex-end;
 	gap: 0.5rem;
 	margin-top: 0.25rem;
-}
-
-/* Triage working-directory picker — shared by the Settings dialog and the Triage tab. */
-.dir-field {
-	display: grid;
-	gap: 0.25rem;
-	font-size: var(--fs-sm);
-	font-weight: 500;
-	color: var(--text-2);
-}
-.dir-field-row {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-}
-.dir-field-path {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-family: var(--mono);
-	font-size: var(--fs-md);
-	letter-spacing: 0;
-	text-transform: none;
-	padding: 0.45rem 0.6rem;
-	border: 1px solid var(--border);
-	border-radius: var(--radius-sm);
-	background: var(--bg);
-	color: var(--text);
-}
-.dir-field-unset {
-	color: var(--text-3);
-	font-style: italic;
 }
 
 /* Triage prompt template editor in the Settings dialog. */

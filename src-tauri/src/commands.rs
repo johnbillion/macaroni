@@ -7,12 +7,13 @@ use crate::local_db::{
     DiscussionItem, LocalQuery, ReportListItem, ReportStore, TriageRecord, report_id_term,
     summary_from_detail,
 };
+use crate::playground::{Toolchain, WpChannel};
 use crate::settings::{DEFAULT_TRIAGE_PROMPT, Settings, SettingsStore};
 use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 pub struct AppContext {
@@ -556,19 +557,6 @@ pub async fn get_settings(ctx: State<'_, AppContext>) -> AppResult<Settings> {
     ctx.settings.load()
 }
 
-// Persist the triage working directory. An empty/whitespace string clears it back to "unset"
-// so the UI's "no directory configured" path can be reached again. Returns the saved settings.
-#[tauri::command]
-pub async fn set_triage_working_dir(
-    ctx: State<'_, AppContext>,
-    dir: Option<String>,
-) -> AppResult<Settings> {
-    let mut settings = ctx.settings.load()?;
-    settings.triage_working_dir = dir.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    ctx.settings.save(&settings)?;
-    Ok(settings)
-}
-
 // An empty/whitespace string (or null) clears it, which hides the triage bot's verdicts.
 #[tauri::command]
 pub async fn set_triage_bot_actor(
@@ -579,18 +567,6 @@ pub async fn set_triage_bot_actor(
     settings.triage_bot_actor = actor.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     ctx.settings.save(&settings)?;
     Ok(settings)
-}
-
-// Show a native directory picker. Returns the chosen absolute path, or None if cancelled.
-#[tauri::command]
-pub async fn pick_directory(app: tauri::AppHandle) -> AppResult<Option<String>> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let Some(folder) = app.dialog().file().blocking_pick_folder() else {
-        return Ok(None);
-    };
-    let path = folder.into_path().map_err(AppError::other)?;
-    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -650,20 +626,29 @@ fn claude_search_path() -> String {
     dirs.join(":")
 }
 
-// Absolute path to the `claude` binary. Resolving it ourselves rather than relying on the child's
-// PATH lookup means a missing install produces an error naming where we looked, instead of a bare
-// "No such file or directory" from spawn.
-fn claude_binary() -> AppResult<std::path::PathBuf> {
+// Absolute path to a command such as `claude` or `npm`. Resolving it ourselves rather than relying
+// on the child's PATH lookup means a missing install produces an error naming where we looked,
+// instead of a bare "No such file or directory" from spawn.
+fn find_binary(name: &str) -> AppResult<std::path::PathBuf> {
     let search_path = claude_search_path();
     for dir in search_path.split(':').filter(|d| !d.is_empty()) {
-        let candidate = std::path::Path::new(dir).join("claude");
+        let candidate = std::path::Path::new(dir).join(name);
         if candidate.is_file() {
             return Ok(candidate);
         }
     }
     Err(AppError::other(format!(
-        "Could not find the `claude` command. Looked in: {search_path}"
+        "Could not find the `{name}` command. Looked in: {search_path}"
     )))
+}
+
+fn claude_binary() -> AppResult<std::path::PathBuf> {
+    find_binary("claude")
+}
+
+fn playground_toolchain(app: &tauri::AppHandle) -> AppResult<Toolchain> {
+    let data_dir = app.path().app_data_dir().map_err(AppError::other)?;
+    Ok(Toolchain::new(data_dir.join("playground")))
 }
 
 #[tauri::command]
@@ -672,15 +657,39 @@ pub async fn run_triage(
     ctx: State<'_, AppContext>,
     report_id: String,
     prompt: String,
+    wp_version: WpChannel,
 ) -> AppResult<TriageRecord> {
-    // No default — the user configures this in Settings. Bail clearly if it's still unset so
-    // the frontend can prompt for it rather than spawning `claude` in some arbitrary directory.
-    let working_dir = ctx.settings.load()?.triage_working_dir.ok_or_else(|| {
-        AppError::other("No triage working directory is set. Choose one in Settings.")
-    })?;
+    let event_name = format!("triage:event:{report_id}");
+    let _guard = TriageGuard {
+        triages: ctx.triages.clone(),
+        report_id: report_id.clone(),
+    };
+    // Setup runs npm and the Playground server before claude starts, so registering each of
+    // their PIDs lets STOP cut a slow download short too.
+    let register = |pid: u32| {
+        ctx.triages.lock().unwrap().insert(report_id.clone(), pid);
+    };
+    let status = |text: &str| {
+        let _ = app.emit(
+            &event_name,
+            serde_json::json!({ "type": "system", "subtype": "status", "status": text }),
+        );
+    };
+
+    let claude = claude_binary()?;
+    let path_env = claude_search_path();
+    let toolchain = playground_toolchain(&app)?;
+    toolchain
+        .ensure_installed(&find_binary("npm")?, &path_env, &status, &register)
+        .await?;
+    let site = toolchain
+        .start_site(&report_id, wp_version, &path_env, &status, &register)
+        .await?;
+    status(&format!("Site ready at {}", site.url()));
+    let prompt = format!("{}\n\n{prompt}", site.environment_notes());
 
     // `--permission-mode auto` overrides whatever `defaultMode` the working directory's settings ask for.
-    let mut child = tokio::process::Command::new(claude_binary()?)
+    let mut child = tokio::process::Command::new(claude)
         .args([
             "-p",
             "--output-format",
@@ -689,8 +698,8 @@ pub async fn run_triage(
             "--permission-mode",
             "auto",
         ])
-        .current_dir(&working_dir)
-        .env("PATH", claude_search_path())
+        .current_dir(&site.dir)
+        .env("PATH", &path_env)
         .env("PLAYWRIGHT_MCP_HEADLESS", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -701,16 +710,10 @@ pub async fn run_triage(
         })?;
 
     // Register the PID before any await so a STOP issued in the very first moment after
-    // spawn still has something to signal. The guard removes it on every exit path.
-    let _guard = if let Some(pid) = child.id() {
-        ctx.triages.lock().unwrap().insert(report_id.clone(), pid);
-        Some(TriageGuard {
-            triages: ctx.triages.clone(),
-            report_id: report_id.clone(),
-        })
-    } else {
-        None
-    };
+    // spawn signals claude rather than the server. The guard removes it on every exit path.
+    if let Some(pid) = child.id() {
+        register(pid);
+    }
 
     let mut stdin = child
         .stdin
@@ -742,7 +745,6 @@ pub async fn run_triage(
         String::from_utf8_lossy(&buf).into_owned()
     });
 
-    let event_name = format!("triage:event:{report_id}");
     let mut final_result: Option<String> = None;
     // Every stream-json event carries the session id (the `init` event first). Recording it lets
     // the UI offer a `claude --resume` command — the interactive resume picker hides sessions
@@ -818,18 +820,21 @@ pub async fn run_triage(
 
 // The shell command that reopens a triage run's claude session, ready to paste into a terminal.
 // `claude --resume` only finds sessions belonging to the current directory, so it has to cd to the
-// triage working directory first — hence the quoting, which shlex handles.
+// report's Playground site first. The site's server isn't running by then; the environment notes
+// tell the agent to start it with `./serve`.
 #[tauri::command]
 pub async fn triage_resume_command(
-    ctx: State<'_, AppContext>,
+    app: tauri::AppHandle,
+    report_id: String,
     session_id: String,
 ) -> AppResult<String> {
-    let dir = ctx
-        .settings
-        .load()?
-        .triage_working_dir
-        .ok_or_else(|| AppError::other("No triage working directory is set."))?;
-    let dir = shlex::try_quote(&dir).map_err(AppError::other)?;
+    let dir = playground_toolchain(&app)?.site_dir(&report_id)?;
+    if !dir.is_dir() {
+        return Err(AppError::other("This triage's site has been deleted."));
+    }
+    let dir = shlex::try_quote(&dir.to_string_lossy())
+        .map_err(AppError::other)?
+        .into_owned();
     let session = shlex::try_quote(&session_id).map_err(AppError::other)?;
     Ok(format!("cd {dir} && claude --resume {session}"))
 }

@@ -16,10 +16,8 @@ export type AsyncState<T> =
 	| { status: "ready"; data: T }
 	| { status: "error"; error: AppError };
 
-// Non-secret user preferences, persisted on the Rust side (see settings.rs). `triage_working_dir`
-// is null until the user picks a directory — there's no default.
+// Non-secret user preferences, persisted on the Rust side (see settings.rs).
 export type Settings = {
-	triage_working_dir: string | null;
 	triage_prompt: string | null;
 	ai_notice_acknowledged: boolean;
 	// The HackerOne username the triage bot comments as. Null until set — there's no default.
@@ -278,6 +276,10 @@ export type TriageRecord = {
 	session_id: string | null;
 };
 
+// Which WordPress the triage's Playground site runs: the nightly build of trunk, or the
+// latest stable release.
+export type TriageWpVersion = "trunk" | "latest";
+
 export type TriageState =
 	| { status: "idle" }
 	| { status: "loading" }
@@ -314,8 +316,6 @@ export type DuplicateCheckState =
 export type AppState = {
 	credentials: "unknown" | "missing" | "present";
 	username: string | null;
-	// Triage working directory the Rust side spawns `claude` in. Null until configured.
-	triageWorkingDir: string | null;
 	// Null means no override — the app's shipped template is in use.
 	triagePrompt: string | null;
 	triageBotActor: string | null;
@@ -410,7 +410,6 @@ export type Action =
 	| { type: "CREDENTIALS_SAVED"; username: string }
 	| { type: "CREDENTIALS_CLEARED" }
 	| { type: "SETTINGS_LOADED"; settings: Settings }
-	| { type: "TRIAGE_WORKING_DIR_SET"; dir: string | null }
 	| { type: "TRIAGE_PROMPT_SET"; prompt: string | null }
 	| { type: "TRIAGE_BOT_ACTOR_SET"; actor: string | null }
 	| { type: "AI_NOTICE_ACKNOWLEDGED" }
@@ -547,7 +546,6 @@ function loadAssigneeOptions(): Record<string, AssigneeOption[]> {
 export const initialState: AppState = {
 	credentials: "unknown",
 	username: null,
-	triageWorkingDir: null,
 	triagePrompt: null,
 	triageBotActor: null,
 	aiNoticeAcknowledged: false,
@@ -603,9 +601,8 @@ export function reducer(state: AppState, action: Action): AppState {
 			return {
 				...initialState,
 				credentials: "missing",
-				// The working directory and prompt are machine-local preferences, not tied to the
-				// account — keep them across a logout the same way panel layout survives.
-				triageWorkingDir: state.triageWorkingDir,
+				// The prompt is a machine-local preference, not tied to the account — keep it
+				// across a logout the same way panel layout survives.
 				triagePrompt: state.triagePrompt,
 				triageBotActor: state.triageBotActor,
 				aiNoticeAcknowledged: state.aiNoticeAcknowledged,
@@ -618,13 +615,10 @@ export function reducer(state: AppState, action: Action): AppState {
 		case "SETTINGS_LOADED":
 			return {
 				...state,
-				triageWorkingDir: action.settings.triage_working_dir,
 				triagePrompt: action.settings.triage_prompt,
 				triageBotActor: action.settings.triage_bot_actor,
 				aiNoticeAcknowledged: action.settings.ai_notice_acknowledged,
 			};
-		case "TRIAGE_WORKING_DIR_SET":
-			return { ...state, triageWorkingDir: action.dir };
 		case "TRIAGE_PROMPT_SET":
 			return { ...state, triagePrompt: action.prompt };
 		case "TRIAGE_BOT_ACTOR_SET":

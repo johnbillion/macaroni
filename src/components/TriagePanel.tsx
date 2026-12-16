@@ -2,13 +2,18 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
 import { useAppState, useDispatch } from "../state/context";
 import { deleteTriageFile, runTriage, stopTriage } from "../state/effects";
-import type { AppError, TriageEvent, TriageRecord, TriageValidity } from "../state/store";
+import type {
+	AppError,
+	TriageEvent,
+	TriageRecord,
+	TriageValidity,
+	TriageWpVersion,
+} from "../state/store";
 import { formatTitle } from "../utils/title";
 import { useAiTrainingGate } from "./AiTrainingDialog";
 import { CopyButton } from "./CopyButton";
 import { Markdown } from "./Markdown";
 import { Spinner } from "./Spinner";
-import { TriageWorkingDirField } from "./TriageWorkingDirField";
 
 function formatError(error: AppError): string {
 	switch (error.kind) {
@@ -35,23 +40,23 @@ function sessionIdFromEvents(events: TriageEvent[]): string | null {
 }
 
 // The `claude --resume` invocation for a finished triage run.
-function ResumeSession({ sessionId }: { sessionId: string }) {
+function ResumeSession({ reportId, sessionId }: { reportId: string; sessionId: string }) {
 	const [command, setCommand] = useState<string | null>(null);
 
 	useEffect(() => {
 		let cancelled = false;
-		api.triageResumeCommand(sessionId).then(
+		api.triageResumeCommand(reportId, sessionId).then(
 			(c) => {
 				if (!cancelled) setCommand(c);
 			},
-			// The only failure is an unset working directory, in which case there's nothing
-			// useful to show and the section stays hidden.
+			// The only failure is a site that's been pruned, in which case there's nothing to
+			// resume in and the section stays hidden.
 			() => {},
 		);
 		return () => {
 			cancelled = true;
 		};
-	}, [sessionId]);
+	}, [reportId, sessionId]);
 
 	if (command == null) return null;
 
@@ -100,33 +105,6 @@ export function TriagePanel() {
 	const reportTitle = formatTitle(detail.data.title);
 	const reportBody = detail.data.vulnerability_information || "(no description)";
 
-	// Triage spawns `claude` in a configured working directory, and there's no default. Until
-	// one is set, surface the directory picker here so it can be configured without leaving the
-	// triage tab. Any previously-saved analysis still shows below for reference.
-	if (!state.triageWorkingDir) {
-		const saved =
-			triage.status === "ready"
-				? triage.result
-				: triage.status === "error" || triage.status === "running"
-					? triage.saved
-					: null;
-		return (
-			<div class="triage">
-				<div class="triage-head">
-					<div class="triage-title">AI-assisted triage</div>
-					<div class="triage-sub">
-						Choose a working directory before running triage — the local checkout where an AI agent
-						investigates the report. You can also set this in Settings.
-					</div>
-					<TriageWorkingDirField />
-				</div>
-				{saved ? (
-					<AnalysisSection record={saved} heading="Previous analysis" reportId={id} />
-				) : null}
-			</div>
-		);
-	}
-
 	if (triage.status === "running") {
 		return <RunningView reportId={id} events={triage.events} saved={triage.saved} />;
 	}
@@ -166,7 +144,7 @@ export function TriagePanel() {
 					subtitleClass="triage-error"
 					buttonLabel="Retry"
 				/>
-				{failedSession ? <ResumeSession sessionId={failedSession} /> : null}
+				{failedSession ? <ResumeSession reportId={id} sessionId={failedSession} /> : null}
 				{triage.events.length > 0 ? <TriageEventLog events={triage.events} live={false} /> : null}
 				{triage.saved ? (
 					<AnalysisSection record={triage.saved} heading="Previous analysis" reportId={id} />
@@ -188,6 +166,11 @@ export function TriagePanel() {
 		</div>
 	);
 }
+
+const WP_VERSION_OPTIONS: { value: TriageWpVersion; label: string }[] = [
+	{ value: "latest", label: "Latest release" },
+	{ value: "trunk", label: "Trunk (nightly)" },
+];
 
 function PromptEditor({
 	reportId,
@@ -226,9 +209,11 @@ function PromptEditor({
 		};
 	}, [reportTitle, reportBody]);
 
+	const [wpVersion, setWpVersion] = useState<TriageWpVersion>("latest");
+
 	const start = () => {
 		if (prompt == null) return;
-		gate.guard(() => void runTriage(dispatch, reportId, prompt));
+		gate.guard(() => void runTriage(dispatch, reportId, prompt, wpVersion));
 	};
 
 	return (
@@ -247,6 +232,23 @@ function PromptEditor({
 					spellcheck={false}
 				/>
 			)}
+			<fieldset class="radio-field triage-wp-version">
+				<legend>WordPress version</legend>
+				<div class="radio-row">
+					{WP_VERSION_OPTIONS.map((option) => (
+						<label key={option.value} class="radio-option">
+							<input
+								type="radio"
+								name={`triage-wp-version-${reportId}`}
+								value={option.value}
+								checked={wpVersion === option.value}
+								onChange={() => setWpVersion(option.value)}
+							/>
+							{option.label}
+						</label>
+					))}
+				</div>
+			</fieldset>
 			<button
 				type="button"
 				class="triage-run"
@@ -326,7 +328,9 @@ function AnalysisSection({
 			<div class="section-h">{heading}</div>
 			<Markdown source={record.summary} class="body-text" />
 			<NewFilesSection reportId={reportId} files={record.new_files} />
-			{record.session_id ? <ResumeSession sessionId={record.session_id} /> : null}
+			{record.session_id ? (
+				<ResumeSession reportId={reportId} sessionId={record.session_id} />
+			) : null}
 		</>
 	);
 }

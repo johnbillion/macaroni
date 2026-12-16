@@ -81,6 +81,14 @@ When the official docs are ambiguous or contradicted by 4xx responses, cross-ref
 - [nu11pointer/hackerone-cli](https://github.com/nu11pointer/hackerone-cli) — Go CLI; good for exact endpoint paths and request bodies.
 - [github/hackerone-client](https://github.com/github/hackerone-client) — Ruby wrapper; solid on reports, comments, state changes, and assignees (doesn't cover inboxes).
 
+## Triage sites
+
+`run_triage` gives each run its own WordPress Playground site (`src-tauri/src/playground.rs`). Playground isn't bundled. On first use, `npm install --ignore-scripts` puts the `@wp-playground/cli` version pinned in `CLI_VERSION` into `<app_data_dir>/playground`, and WP-CLI is downloaded next to it and checked against `WP_CLI_SHA256`. To upgrade either one, bump the constant (and the checksum) and try a triage run. The CLI runs with `HOME` set to `<app_data_dir>/playground/home`, so its download cache stays in the app's data folder too.
+
+WordPress versions need no app change. `--wp=latest` asks wordpress.org on every boot. Playground caches `--wp=trunk` under a fixed name and never fetches it again, so trunk is passed as the nightly zip URL with the day number in the query string, which Playground caches per URL. Stale nightly zips are pruned after two days.
+
+A run wipes and recreates `<app_data_dir>/playground/sites/<report_id>`, boots `wp-playground-cli server` with `wordpress/` mounted at `/wordpress`, and waits for its `Ready!` line. Then it writes a mail-capture mu-plugin and two scripts, and spawns `claude` in that directory with a generated environment section ahead of the prompt. `./wp` runs WP-CLI through the CLI's `php` command against the same files and SQLite database. It's a separate PHP process, so the server and WP-CLI each see the other's writes. `./serve` restarts the site in place for a resumed session. The server is killed when the run ends (`kill_on_drop`), and sites are pruned a week after their last run.
+
 ## Important principles
 
 | Principle | Approach |
