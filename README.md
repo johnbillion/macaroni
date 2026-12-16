@@ -62,20 +62,6 @@ Prerequisites:
 2. Playwright MCP installed
 3. Node.js 20.18 or later, with `npm`
 
-### AI-powered duplicate detection
-
-1. Check the checkbox next to several reports.
-2. Click the Duplicates tab in the details pane on the right.
-3. Click "Check for duplicates".
-
-This will spawn a Claude Code instance in the background to determine and report back on duplicates. You can then double-check and act upon its results.
-
-This is generally a quick operation, perhaps taking up to one minute.
-
-Prerequisites:
-
-1. Claude Code installed and available on the cli as `claude`
-
 ### Downloading reports
 
 - You can download multiple reports as a zip of markdown files by checking their checkboxes and clicking the download button at the top of the inbox table.

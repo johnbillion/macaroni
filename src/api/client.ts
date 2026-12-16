@@ -3,8 +3,6 @@ import type {
 	AppError,
 	AssetRef,
 	DiscussionItem,
-	DuplicateInput,
-	DuplicateResult,
 	InboxRef,
 	Organization,
 	Program,
@@ -110,11 +108,6 @@ export const api = {
 	deleteTriageSite: (reportId: string) => call<string[]>("delete_triage_site", { reportId }),
 	// Asks for confirmation natively; resolves to null if the user cancelled.
 	deleteAllTriageSites: () => call<TriageFilesUpdate[] | null>("delete_all_triage_sites"),
-	// Ask an AI agent whether the supplied reports are duplicates of one another. `requestId` keys
-	// both the streamed event channel and the stop signal.
-	runDuplicates: (requestId: string, reports: DuplicateInput[]) =>
-		call<DuplicateResult>("run_duplicates", { requestId, reports }),
-	stopDuplicates: (requestId: string) => call<boolean>("stop_duplicates", { requestId }),
 	// Delete one of a report's triage new-files from disk; resolves to the remaining paths.
 	deleteTriageFile: (reportId: string, path: string) =>
 		call<string[]>("delete_triage_file", { reportId, path }),

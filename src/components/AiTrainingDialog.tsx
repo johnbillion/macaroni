@@ -13,7 +13,7 @@ type Props = {
 };
 
 /**
- * One-time warning shown before the first triage or duplicate-check run: those runs hand report
+ * One-time warning shown before the first triage run: triage runs hand report
  * contents to Claude, and whether Anthropic trains on them is an account-level setting the app
  * can't see or change.
  */
@@ -42,9 +42,9 @@ export function AiTrainingDialog({ open, onConfirm, onCancel }: Props): JSX.Elem
 				<h1 id="ai-notice-title">Report contents are sent to Claude</h1>
 				<div id="ai-notice-desc" class="muted">
 					<p>
-						The AI-powered report triage and the AI-powered duplicate checking sends vulnerability
-						report details to Claude Code on this machine. Your own Anthropic account settings
-						control whether that data is used for model training.
+						The AI-powered report triage sends vulnerability report details to Claude Code on this
+						machine. Your own Anthropic account settings control whether that data is used for model
+						training.
 					</p>
 					<p>
 						<b>

@@ -5,7 +5,6 @@ import type {
 	Action,
 	AppError,
 	AppState,
-	DuplicateInput,
 	TriageEvent,
 	TriageValidity,
 	TriageWpVersion,
@@ -504,36 +503,6 @@ export async function stopTriage(reportId: string) {
 	} catch {
 		// Best-effort — if the signal fails (process already gone, etc.) the normal
 		// completion path will surface whatever state the run ended in.
-	}
-}
-
-// Ask Claude whether the selected reports are duplicates of one another. Mirrors runTriage:
-// subscribe to the streamed event channel, run the command, and dispatch the final verdict.
-export async function runDuplicateCheck(
-	dispatch: Dispatch,
-	requestId: string,
-	reports: DuplicateInput[],
-) {
-	dispatch({ type: "DUP_CHECK_STARTED" });
-	let unlisten: UnlistenFn | null = null;
-	try {
-		unlisten = await listen<TriageEvent>(`duplicates:event:${requestId}`, (e) => {
-			dispatch({ type: "DUP_CHECK_EVENT", event: e.payload });
-		});
-		const result = await api.runDuplicates(requestId, reports);
-		dispatch({ type: "DUP_CHECK_SUCCEEDED", result });
-	} catch (e) {
-		dispatch({ type: "DUP_CHECK_FAILED", error: asError(e) });
-	} finally {
-		if (unlisten) unlisten();
-	}
-}
-
-export async function stopDuplicateCheck(requestId: string) {
-	try {
-		await api.stopDuplicates(requestId);
-	} catch {
-		// Best-effort, same as stopTriage.
 	}
 }
 

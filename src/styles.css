@@ -660,12 +660,6 @@ input[type="radio"] {
 .check-label:hover {
 	background: var(--bg-2);
 }
-.row.multi-selected .check-label:hover {
-	background: var(--bg-3);
-}
-.row.multi-selected.selected .check-label:hover {
-	background: var(--bg-3);
-}
 .row.selected .check-label:hover {
 	background: var(--glow-acc);
 }
@@ -1974,51 +1968,6 @@ a[target="_blank"]::after {
 	opacity: 0.45;
 }
 
-/* --- Inbox row multi-selected state --- */
-.row.multi-selected td {
-	background: var(--bg-2);
-}
-.row.multi-selected.selected td {
-	background: var(--bg-3);
-}
-
-/* --- Detail panel tab strip --- */
-.detail-tabs {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	border-bottom: 1px solid var(--border-2);
-	background: var(--chrome);
-	padding: 7px 12px;
-	position: sticky;
-	top: 0;
-	z-index: 6;
-}
-.detail-tab {
-	background: transparent;
-	border: none;
-	border-radius: var(--radius-sm);
-	padding: 6px 14px;
-	font-family: inherit;
-	font-size: var(--fs-md);
-	font-weight: 600;
-	color: var(--text-2);
-	cursor: pointer;
-}
-.detail-tab:hover {
-	color: var(--accent-strong);
-	background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
-.detail-tab.active {
-	color: var(--on-accent);
-	background: var(--accent);
-	box-shadow: var(--shadow-sm);
-}
-.detail-tab.active:hover {
-	color: var(--on-accent);
-	background: var(--accent-strong);
-}
-
 /* --- AI Triage panel --- */
 .triage {
 	padding: 20px 0;
@@ -2043,33 +1992,6 @@ a[target="_blank"]::after {
 }
 .triage-error {
 	color: var(--crit);
-}
-.dup-panel {
-	padding-inline: 26px;
-}
-.dup-report-list {
-	list-style: none;
-	margin: 20px 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	border-top: 1px solid var(--border);
-}
-.dup-report {
-	border-bottom: 1px solid var(--border);
-	display: flex;
-	align-items: baseline;
-	gap: 8px;
-	padding: 12px 0;
-}
-.dup-report-id {
-	flex: none;
-	color: var(--text-2);
-	font-variant-numeric: tabular-nums;
-}
-.dup-report-title {
-	color: var(--text);
 }
 .triage-run {
 	align-self: flex-start;

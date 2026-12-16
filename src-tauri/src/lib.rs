@@ -192,8 +192,6 @@ pub fn run() {
             commands::list_report_states,
             commands::run_triage,
             commands::stop_triage,
-            commands::run_duplicates,
-            commands::stop_duplicates,
             commands::delete_triage_file,
         ])
         .run(tauri::generate_context!())

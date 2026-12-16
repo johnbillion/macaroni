@@ -169,7 +169,6 @@ export function InboxTable() {
 	const selected = state.selectedReportIds;
 	const allSelected = items.length > 0 && items.every((r) => selected.has(r.id));
 	const someSelected = items.some((r) => selected.has(r.id));
-	const selectionTabActive = state.detailActiveTab === "duplicates";
 	const headerCheckRef = useRef<HTMLInputElement>(null);
 	useEffect(() => {
 		if (headerCheckRef.current) {
@@ -324,17 +323,11 @@ export function InboxTable() {
 				<tbody>
 					{items.map((r) => {
 						const pill = pillFor(r.state);
-						const showSelected = state.selectedReportId === r.id && !selectionTabActive;
-						const isMultiSelected = selected.has(r.id);
-						const showMultiSelected = isMultiSelected && selectionTabActive;
-						const classes = ["row"];
-						if (showSelected) classes.push("selected");
-						if (showMultiSelected) classes.push("multi-selected");
 						return (
 							<tr
 								key={r.id}
 								data-report-id={r.id}
-								class={classes.join(" ")}
+								class={state.selectedReportId === r.id ? "row selected" : "row"}
 								onClick={(e) => {
 									// Clicks inside the select-report label toggle the checkbox; don't also open the report.
 									if ((e.target as HTMLElement).closest(".check-label")) return;
@@ -347,7 +340,7 @@ export function InboxTable() {
 											type="checkbox"
 											class="cb"
 											aria-label="Select report"
-											checked={isMultiSelected}
+											checked={selected.has(r.id)}
 											onClick={(e) => onRowCheckClick(e, r.id)}
 											onChange={() => onToggleRow(r.id)}
 										/>
@@ -506,7 +499,7 @@ export function InboxTable() {
 							<div
 								class="sync-indicator"
 								role="status"
-								title="No reports are fetched or re-queried while any are selected, so the list and any duplicate check stay put while you work on them. Clear the selection to catch up."
+								title="No reports are fetched or re-queried while any are selected, so the list stays put while you work on them. Clear the selection to catch up."
 							>
 								<span>Auto-refresh paused</span>
 							</div>

@@ -304,21 +304,6 @@ export type SyncStatus = {
 	running: boolean;
 };
 
-// One report's text sent to Claude for duplicate comparison. Built from the loaded report
-// summaries, so no extra fetch is needed.
-export type DuplicateInput = { id: string; title: string; body: string };
-
-// Claude's brief markdown verdict on whether the selected reports are duplicates.
-export type DuplicateResult = { summary: string };
-
-// The duplicate check is keyed to the current bulk selection, so there's a single instance of
-// this state rather than a per-report map. Events stream in while running, same as triage.
-export type DuplicateCheckState =
-	| { status: "idle" }
-	| { status: "running"; events: TriageEvent[] }
-	| { status: "ready"; result: DuplicateResult; events: TriageEvent[] }
-	| { status: "error"; error: AppError; events: TriageEvent[] };
-
 export type AppState = {
 	credentials: "unknown" | "missing" | "present";
 	username: string | null;
@@ -326,7 +311,7 @@ export type AppState = {
 	triagePrompt: string | null;
 	triageBotActor: string | null;
 	// Whether the one-time "report contents are sent to Claude" notice has been confirmed. Gates
-	// the first triage and duplicate-check run of the app's lifetime, not of each session.
+	// the first triage run of the app's lifetime, not of each session.
 	aiNoticeAcknowledged: boolean;
 	// Bumped whenever triage sites are deleted, so views showing a site's details re-read them.
 	triageSitesGeneration: number;
@@ -386,13 +371,8 @@ export type AppState = {
 	// the Topbar when no sync is actively running.
 	syncedReportCount: number | null;
 	selectedReportId: string | null;
-	// Multi-selection of reports (via the inbox checkboxes). Two or more selected enables the
-	// duplicate check; the same set also drives the bulk report download.
+	// Multi-selection of reports (via the inbox checkboxes), for the bulk report download.
 	selectedReportIds: Set<string>;
-	// Result of the "are these reports duplicates" check over the current selection. Reset to
-	// idle whenever the selection changes, since a verdict only applies to the set it ran on.
-	duplicateCheck: DuplicateCheckState;
-	detailActiveTab: "report" | "duplicates";
 	detail: Record<string, AsyncState<ReportDetail>>;
 	// Reports whose detail pane is currently showing summary-derived placeholder data while the
 	// full get_report fetch is in flight. Used to render "loading" affordances for the fields the
@@ -467,11 +447,6 @@ export type Action =
 	| { type: "SELECTION_TOGGLED"; reportId: string }
 	| { type: "SELECTION_SET"; reportIds: string[]; checked: boolean }
 	| { type: "SELECTION_CLEARED" }
-	| { type: "DETAIL_TAB_SET"; tab: "report" | "duplicates" }
-	| { type: "DUP_CHECK_STARTED" }
-	| { type: "DUP_CHECK_EVENT"; event: TriageEvent }
-	| { type: "DUP_CHECK_SUCCEEDED"; result: DuplicateResult }
-	| { type: "DUP_CHECK_FAILED"; error: AppError }
 	| { type: "TRIAGE_LOAD_REQUESTED"; reportId: string }
 	| { type: "TRIAGE_LOAD_SUCCEEDED"; reportId: string; result: TriageRecord | null }
 	| { type: "TRIAGE_RUN_STARTED"; reportId: string }
@@ -584,8 +559,6 @@ export const initialState: AppState = {
 	syncedReportCount: null,
 	selectedReportId: null,
 	selectedReportIds: new Set(),
-	duplicateCheck: { status: "idle" },
-	detailActiveTab: "report",
 	detail: {},
 	detailPending: {},
 	triage: {},
@@ -920,8 +893,6 @@ export function reducer(state: AppState, action: Action): AppState {
 					: state.reportsReplaceCount,
 				selectedReportId: nextSelected,
 				selectedReportIds: prunedSelection,
-				duplicateCheck:
-					prunedSelection === state.selectedReportIds ? state.duplicateCheck : { status: "idle" },
 				reports: { status: "ready", data: { items } },
 				assigneeOptionsByProgram: accumulateAssigneeOptions(
 					state.assigneeOptionsByProgram,
@@ -943,7 +914,6 @@ export function reducer(state: AppState, action: Action): AppState {
 				// A bulk selection belongs to the inbox table's checkboxes, which the discussion view
 				// doesn't render — leaving it set would hold refreshes off after switching back.
 				selectedReportIds: action.view === "inbox" ? state.selectedReportIds : new Set(),
-				duplicateCheck: action.view === "inbox" ? state.duplicateCheck : { status: "idle" },
 			};
 		case "DISCUSSION_REQUESTED":
 			return {
@@ -971,8 +941,6 @@ export function reducer(state: AppState, action: Action): AppState {
 			return {
 				...state,
 				selectedReportId: action.reportId,
-				// Clicking a report opens it in the Report tab, even while bulk-selecting.
-				detailActiveTab: action.reportId ? "report" : state.detailActiveTab,
 				detailToasts: [],
 				focusActivityId: action.focusActivityId ?? null,
 			};
@@ -980,7 +948,7 @@ export function reducer(state: AppState, action: Action): AppState {
 			const next = new Set(state.selectedReportIds);
 			if (next.has(action.reportId)) next.delete(action.reportId);
 			else next.add(action.reportId);
-			return { ...state, selectedReportIds: next, duplicateCheck: { status: "idle" } };
+			return { ...state, selectedReportIds: next };
 		}
 		case "SELECTION_SET": {
 			const next = new Set(state.selectedReportIds);
@@ -988,37 +956,10 @@ export function reducer(state: AppState, action: Action): AppState {
 				if (action.checked) next.add(id);
 				else next.delete(id);
 			}
-			return { ...state, selectedReportIds: next, duplicateCheck: { status: "idle" } };
+			return { ...state, selectedReportIds: next };
 		}
 		case "SELECTION_CLEARED":
-			return { ...state, selectedReportIds: new Set(), duplicateCheck: { status: "idle" } };
-		case "DETAIL_TAB_SET":
-			return { ...state, detailActiveTab: action.tab };
-		case "DUP_CHECK_STARTED":
-			return { ...state, duplicateCheck: { status: "running", events: [] } };
-		case "DUP_CHECK_EVENT": {
-			const prev = state.duplicateCheck;
-			if (prev.status !== "running") return state;
-			return { ...state, duplicateCheck: { ...prev, events: [...prev.events, action.event] } };
-		}
-		case "DUP_CHECK_SUCCEEDED": {
-			const prev = state.duplicateCheck;
-			// Ignore a result that lands after the selection changed (which resets us to idle) —
-			// the verdict only applies to the set the run started on.
-			if (prev.status !== "running") return state;
-			return {
-				...state,
-				duplicateCheck: { status: "ready", result: action.result, events: prev.events },
-			};
-		}
-		case "DUP_CHECK_FAILED": {
-			const prev = state.duplicateCheck;
-			if (prev.status !== "running") return state;
-			return {
-				...state,
-				duplicateCheck: { status: "error", error: action.error, events: prev.events },
-			};
-		}
+			return { ...state, selectedReportIds: new Set() };
 		case "TRIAGE_LOAD_REQUESTED":
 			return {
 				...state,
@@ -1319,8 +1260,7 @@ function accumulateAssigneeOptions(
 }
 
 // Intersect the bulk selection with the reports still in the list, returning the same Set
-// reference when every selected id is still present so callers can skip resetting derived
-// state (duplicate check) and avoid a needless re-render.
+// reference when every selected id is still present to avoid a needless re-render.
 function pruneSelection(selected: Set<string>, items: ReportSummary[]): Set<string> {
 	if (selected.size === 0) return selected;
 	const present = new Set(items.map((r) => r.id));

@@ -13,7 +13,6 @@ import { AssetIdentifier } from "./AssetIdentifier";
 import { Avatar } from "./Avatar";
 import { describeEvent, renderActivity } from "./activity/renderActivity";
 import { CopyButton } from "./CopyButton";
-import { DuplicatesPanel } from "./DuplicatesPanel";
 import { Markdown } from "./Markdown";
 import { RelativeTime } from "./RelativeTime";
 import { ReportLink } from "./ReportLink";
@@ -67,19 +66,6 @@ function SaveFileButton({
 
 export function DetailPanel() {
 	const state = useAppState();
-	const dispatch = useDispatch();
-	// The duplicate check only makes sense for two or more reports, so its tab appears only then.
-	const canCheckDuplicates = state.selectedReportIds.size > 1;
-	const setActiveTab = (tab: "report" | "duplicates") => dispatch({ type: "DETAIL_TAB_SET", tab });
-	const activeTab = canCheckDuplicates ? state.detailActiveTab : "report";
-	const prevCanCheckDuplicates = useRef(false);
-	useEffect(() => {
-		// Selecting a second report makes duplicate-checking possible — surface it by default.
-		if (canCheckDuplicates && !prevCanCheckDuplicates.current) setActiveTab("duplicates");
-		if (!canCheckDuplicates && prevCanCheckDuplicates.current) setActiveTab("report");
-		prevCanCheckDuplicates.current = canCheckDuplicates;
-		// setActiveTab dispatches via context and never changes identity
-	}, [canCheckDuplicates]);
 
 	// A newly selected report starts at the top rather than wherever the last one was scrolled to.
 	// A selection that asks for a specific activity is left alone so the jump to it isn't undone.
@@ -95,31 +81,9 @@ export function DetailPanel() {
 	return (
 		<aside class="detail">
 			<div class="detail-scroll" ref={scrollRef}>
-				{canCheckDuplicates ? (
-					<div class="detail-tabs" role="tablist">
-						<button
-							type="button"
-							role="tab"
-							aria-selected={activeTab === "report"}
-							class={`detail-tab${activeTab === "report" ? " active" : ""}`}
-							onClick={() => setActiveTab("report")}
-						>
-							Report
-						</button>
-						<button
-							type="button"
-							role="tab"
-							aria-selected={activeTab === "duplicates"}
-							class={`detail-tab${activeTab === "duplicates" ? " active" : ""}`}
-							onClick={() => setActiveTab("duplicates")}
-						>
-							Duplicates ({state.selectedReportIds.size})
-						</button>
-					</div>
-				) : null}
-				{canCheckDuplicates && activeTab === "duplicates" ? <DuplicatesPanel /> : <ReportTab />}
+				<ReportView />
 			</div>
-			{activeTab === "report" ? <ToastStack toasts={state.detailToasts} /> : null}
+			<ToastStack toasts={state.detailToasts} />
 		</aside>
 	);
 }
@@ -214,7 +178,7 @@ function ToastStack({ toasts }: { toasts: DetailToast[] }) {
 	);
 }
 
-function ReportTab() {
+function ReportView() {
 	const state = useAppState();
 	const id = state.selectedReportId;
 
