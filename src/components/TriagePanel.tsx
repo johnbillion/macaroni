@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
 import { useAppState, useDispatch } from "../state/context";
-import { deleteTriageFile, runTriage, stopTriage } from "../state/effects";
+import { deleteTriageFile, deleteTriageSite, runTriage, stopTriage } from "../state/effects";
 import type {
 	AppError,
 	TriageEvent,
 	TriageRecord,
+	TriageSite,
 	TriageValidity,
 	TriageWpVersion,
 } from "../state/store";
@@ -144,10 +145,16 @@ export function TriagePanel() {
 					subtitleClass="triage-error"
 					buttonLabel="Retry"
 				/>
-				{failedSession ? <ResumeSession reportId={id} sessionId={failedSession} /> : null}
+				<TriageSiteSection reportId={id} sessionId={failedSession} />
 				{triage.events.length > 0 ? <TriageEventLog events={triage.events} live={false} /> : null}
 				{triage.saved ? (
-					<AnalysisSection record={triage.saved} heading="Previous analysis" reportId={id} />
+					// The site on disk belongs to the failed run, so it's shown above instead.
+					<AnalysisSection
+						record={triage.saved}
+						heading="Previous analysis"
+						reportId={id}
+						showSite={false}
+					/>
 				) : null}
 			</div>
 		);
@@ -318,19 +325,78 @@ function AnalysisSection({
 	record,
 	heading,
 	reportId,
+	showSite = true,
 }: {
 	record: TriageRecord;
 	heading: string;
 	reportId: string;
+	showSite?: boolean;
 }) {
 	return (
 		<>
 			<div class="section-h">{heading}</div>
 			<Markdown source={record.summary} class="body-text" />
 			<NewFilesSection reportId={reportId} files={record.new_files} />
-			{record.session_id ? (
-				<ResumeSession reportId={reportId} sessionId={record.session_id} />
-			) : null}
+			{showSite ? <TriageSiteSection reportId={reportId} sessionId={record.session_id} /> : null}
+		</>
+	);
+}
+
+// The report's Playground site, with its resume command and a delete button. Hidden once the
+// site is gone.
+function TriageSiteSection({
+	reportId,
+	sessionId,
+}: {
+	reportId: string;
+	sessionId: string | null;
+}) {
+	const dispatch = useDispatch();
+	const generation = useAppState().triageSitesGeneration;
+	const [site, setSite] = useState<TriageSite | null>(null);
+	const [deleting, setDeleting] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	// `generation` re-reads the site after any site deletion.
+	useEffect(() => {
+		let cancelled = false;
+		api.getTriageSite(reportId).then(
+			(s) => {
+				if (!cancelled) setSite(s);
+			},
+			() => {
+				if (!cancelled) setSite(null);
+			},
+		);
+		return () => {
+			cancelled = true;
+		};
+	}, [reportId, generation]);
+
+	if (!site) return null;
+
+	const onDelete = () => {
+		setDeleting(true);
+		setError(null);
+		deleteTriageSite(dispatch, reportId)
+			.catch((e: AppError) => setError(e.message || "Failed to delete site"))
+			.finally(() => setDeleting(false));
+	};
+
+	return (
+		<>
+			<div class="section-h">Triage site</div>
+			<div class="triage-file">
+				<span class="triage-file-path" title={site.path}>
+					{site.path}
+				</span>
+				<span class="triage-site-size">{site.size}</span>
+				<button type="button" class="triage-file-delete" onClick={onDelete} disabled={deleting}>
+					{deleting ? "Deleting…" : "Delete site"}
+				</button>
+				{error ? <span class="triage-file-error">{error}</span> : null}
+			</div>
+			{sessionId ? <ResumeSession reportId={reportId} sessionId={sessionId} /> : null}
 		</>
 	);
 }

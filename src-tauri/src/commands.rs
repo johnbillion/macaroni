@@ -546,6 +546,15 @@ mod triage_parse_tests {
         };
         assert_eq!(overridden.triage_prompt(), "mine");
     }
+
+    #[test]
+    fn formats_sizes() {
+        assert_eq!(format_bytes(0), "0 bytes");
+        assert_eq!(format_bytes(999), "999 bytes");
+        assert_eq!(format_bytes(1_500), "1.5 KB");
+        assert_eq!(format_bytes(175_000_000), "175.0 MB");
+        assert_eq!(format_bytes(2_300_000_000), "2.3 GB");
+    }
 }
 
 fn assemble_triage_prompt(template: &str, report_title: &str, report_body: &str) -> String {
@@ -837,6 +846,164 @@ pub async fn triage_resume_command(
         .into_owned();
     let session = shlex::try_quote(&session_id).map_err(AppError::other)?;
     Ok(format!("cd {dir} && claude --resume {session}"))
+}
+
+#[derive(serde::Serialize)]
+pub struct TriageSite {
+    pub path: String,
+    pub size: String,
+}
+
+// The report's Playground site, or None if it has never run or has been deleted.
+#[tauri::command]
+pub async fn get_triage_site(
+    app: tauri::AppHandle,
+    report_id: String,
+) -> AppResult<Option<TriageSite>> {
+    let toolchain = playground_toolchain(&app)?;
+    let Some(bytes) = toolchain.site_size(&report_id)? else {
+        return Ok(None);
+    };
+    Ok(Some(TriageSite {
+        path: toolchain.site_dir(&report_id)?.display().to_string(),
+        size: format_bytes(bytes),
+    }))
+}
+
+#[derive(serde::Serialize)]
+pub struct TriageSitesSummary {
+    pub count: usize,
+    pub size: String,
+}
+
+#[tauri::command]
+pub async fn get_triage_sites_summary(app: tauri::AppHandle) -> AppResult<TriageSitesSummary> {
+    let toolchain = playground_toolchain(&app)?;
+    let ids = toolchain.site_ids();
+    let mut bytes = 0;
+    for id in &ids {
+        bytes += toolchain.site_size(id)?.unwrap_or(0);
+    }
+    Ok(TriageSitesSummary {
+        count: ids.len(),
+        size: format_bytes(bytes),
+    })
+}
+
+// Drops the files that lived in a deleted site from the report's triage record. Returns the
+// files left, or None when the report has no triage record.
+fn forget_site_files(
+    ctx: &AppContext,
+    report_id: &str,
+    site_dir: &std::path::Path,
+) -> AppResult<Option<Vec<String>>> {
+    let Some(record) = ctx.reports.get_triage(report_id)? else {
+        return Ok(None);
+    };
+    let remaining: Vec<String> = record
+        .new_files
+        .iter()
+        .filter(|f| !std::path::Path::new(f).starts_with(site_dir))
+        .cloned()
+        .collect();
+    if remaining.len() != record.new_files.len() {
+        ctx.reports.set_triage_new_files(report_id, &remaining)?;
+    }
+    Ok(Some(remaining))
+}
+
+// Deletes one report's Playground site. Returns the triage's remaining new files.
+#[tauri::command]
+pub async fn delete_triage_site(
+    app: tauri::AppHandle,
+    ctx: State<'_, AppContext>,
+    report_id: String,
+) -> AppResult<Vec<String>> {
+    if ctx.triages.lock().unwrap().contains_key(&report_id) {
+        return Err(AppError::other(
+            "This report's triage is running. Stop it before deleting its site.",
+        ));
+    }
+    let toolchain = playground_toolchain(&app)?;
+    toolchain.delete_site(&report_id)?;
+    Ok(forget_site_files(&ctx, &report_id, &toolchain.site_dir(&report_id)?)?.unwrap_or_default())
+}
+
+#[derive(serde::Serialize)]
+pub struct TriageFilesUpdate {
+    pub report_id: String,
+    pub new_files: Vec<String>,
+}
+
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["bytes", "KB", "MB", "GB"];
+    let mut size = bytes as f64;
+    let mut unit = 0;
+    while size >= 1000.0 && unit < UNITS.len() - 1 {
+        size /= 1000.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} bytes")
+    } else {
+        format!("{size:.1} {}", UNITS[unit])
+    }
+}
+
+// Deletes every Playground site except those of running triages, after a native confirmation.
+// Returns None if the user cancelled, otherwise the new-files list of each affected triage.
+#[tauri::command]
+pub async fn delete_all_triage_sites(
+    app: tauri::AppHandle,
+    ctx: State<'_, AppContext>,
+) -> AppResult<Option<Vec<TriageFilesUpdate>>> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+    let toolchain = playground_toolchain(&app)?;
+    let running: Vec<String> = ctx.triages.lock().unwrap().keys().cloned().collect();
+    let ids: Vec<String> = toolchain
+        .site_ids()
+        .into_iter()
+        .filter(|id| !running.contains(id))
+        .collect();
+    if ids.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let mut bytes = 0;
+    for id in &ids {
+        bytes += toolchain.site_size(id)?.unwrap_or(0);
+    }
+
+    let sites = if ids.len() == 1 { "site" } else { "sites" };
+    let confirmed = app
+        .dialog()
+        .message(format!(
+            "This deletes {} WordPress Playground {sites} ({}), along with the files triage runs created in them and the ability to resume those sessions. Sites of running triages are kept.",
+            ids.len(),
+            format_bytes(bytes),
+        ))
+        .title(format!("Delete all triage {sites}?"))
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Delete".into(),
+            "Cancel".into(),
+        ))
+        .blocking_show();
+    if !confirmed {
+        return Ok(None);
+    }
+
+    let mut updates = Vec::new();
+    for id in ids {
+        toolchain.delete_site(&id)?;
+        if let Some(new_files) = forget_site_files(&ctx, &id, &toolchain.site_dir(&id)?)? {
+            updates.push(TriageFilesUpdate {
+                report_id: id,
+                new_files,
+            });
+        }
+    }
+    Ok(Some(updates))
 }
 
 #[tauri::command]

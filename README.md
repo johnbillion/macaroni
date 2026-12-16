@@ -52,7 +52,7 @@ This can take a few minutes.
 
 When you start a triage you choose whether the site runs the latest WordPress release (the default) or trunk (the nightly build). Playground downloads WordPress when the site starts, so new releases are picked up without an app update, and the nightly is fetched again once a day. The first triage installs the Playground CLI and WP-CLI into the app's data folder, which takes a minute or two.
 
-Each report's site is kept in the app's data folder after its triage finishes, so the files it created and the `claude --resume` command still work. Sites are deleted a week after their last run. Outgoing email on the site isn't sent; it's saved as JSON files in the site's `wp-content/mail` folder.
+Each report's site is kept in the app's data folder after its triage finishes, so the files it created and the `claude --resume` command still work. Sites are deleted a week after their last run. You can delete a report's site sooner from its triage section, or delete every site from the settings dialog. Outgoing email on the site isn't sent; it's saved as JSON files in the site's `wp-content/mail` folder.
 
 The prompt template that gets prepended to the report is editable in the app settings.
 

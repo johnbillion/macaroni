@@ -12,7 +12,10 @@ import type {
 	ReportSummary,
 	Settings,
 	TeamMember,
+	TriageFilesUpdate,
 	TriageRecord,
+	TriageSite,
+	TriageSitesSummary,
 	TriageWpVersion,
 } from "../state/store";
 
@@ -101,6 +104,12 @@ export const api = {
 	runTriage: (reportId: string, prompt: string, wpVersion: TriageWpVersion) =>
 		call<TriageRecord>("run_triage", { reportId, prompt, wpVersion }),
 	stopTriage: (reportId: string) => call<boolean>("stop_triage", { reportId }),
+	getTriageSite: (reportId: string) => call<TriageSite | null>("get_triage_site", { reportId }),
+	getTriageSitesSummary: () => call<TriageSitesSummary>("get_triage_sites_summary"),
+	// Resolves to the triage's remaining new files.
+	deleteTriageSite: (reportId: string) => call<string[]>("delete_triage_site", { reportId }),
+	// Asks for confirmation natively; resolves to null if the user cancelled.
+	deleteAllTriageSites: () => call<TriageFilesUpdate[] | null>("delete_all_triage_sites"),
 	// Ask an AI agent whether the supplied reports are duplicates of one another. `requestId` keys
 	// both the streamed event channel and the stop signal.
 	runDuplicates: (requestId: string, reports: DuplicateInput[]) =>

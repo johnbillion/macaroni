@@ -1902,12 +1902,14 @@ a[target="_blank"]::after {
 	background: var(--bg);
 	color: var(--text);
 }
-.prompt-field-row {
+.prompt-field-row,
+.settings-row {
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
 }
-.prompt-field-status {
+.prompt-field-status,
+.settings-row-status {
 	flex: 1;
 	min-width: 0;
 	font-size: var(--fs-sm);
@@ -2376,6 +2378,11 @@ a[target="_blank"]::after {
 .triage-file-error {
 	flex: none;
 	color: var(--crit);
+	font-size: var(--fs-xs);
+}
+.triage-site-size {
+	flex: none;
+	color: var(--text-2);
 	font-size: var(--fs-xs);
 }
 

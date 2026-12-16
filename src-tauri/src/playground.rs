@@ -93,6 +93,36 @@ impl Toolchain {
         Ok(self.root.join("sites").join(report_id))
     }
 
+    pub fn site_size(&self, report_id: &str) -> AppResult<Option<u64>> {
+        let dir = self.site_dir(report_id)?;
+        Ok(dir.is_dir().then(|| dir_size(&dir)))
+    }
+
+    // Report ids of every site on disk.
+    pub fn site_ids(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(self.root.join("sites")) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|name| self.site_dir(name).is_ok())
+            .collect()
+    }
+
+    pub fn delete_site(&self, report_id: &str) -> AppResult<()> {
+        let dir = self.site_dir(report_id)?;
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(AppError::other(format!(
+                "Failed to delete {}: {e}",
+                dir.display()
+            ))),
+        }
+    }
+
     fn installed_version(&self) -> Option<String> {
         let manifest = self
             .root
@@ -437,6 +467,20 @@ fn read_wp_version(path: &Path) -> Option<String> {
     Some(rest.split('\'').next()?.to_owned())
 }
 
+// Total size of the files under `path`. Symlinks are counted as links, not followed.
+fn dir_size(path: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&entry.path()),
+            _ => entry.metadata().map(|m| m.len()).unwrap_or(0),
+        })
+        .sum()
+}
+
 // Deletes entries of `dir` that haven't been modified within `max_age`. Best effort: a failure
 // only means the entry lingers until the next run.
 fn prune(dir: &Path, max_age: Duration, matches: impl Fn(&str) -> bool) {
@@ -543,6 +587,28 @@ mod tests {
         std::fs::write(&path, "<?php\n$wp_version = '7.3-alpha-66029';\n").unwrap();
         assert_eq!(read_wp_version(&path).as_deref(), Some("7.3-alpha-66029"));
         assert_eq!(read_wp_version(&dir.path().join("missing.php")), None);
+    }
+
+    #[test]
+    fn lists_sizes_and_deletes_sites() {
+        let root = tempfile::tempdir().unwrap();
+        let tc = Toolchain::new(root.path().to_path_buf());
+        assert!(tc.site_ids().is_empty());
+        assert_eq!(tc.site_size("1").unwrap(), None);
+
+        let site = tc.site_dir("1").unwrap();
+        std::fs::create_dir_all(site.join("wordpress")).unwrap();
+        std::fs::write(site.join("wordpress/a.php"), "12345").unwrap();
+        std::fs::write(site.join("wp"), "123").unwrap();
+        std::fs::create_dir_all(root.path().join("sites/not-a-report")).unwrap();
+
+        assert_eq!(tc.site_ids(), vec!["1".to_string()]);
+        assert_eq!(tc.site_size("1").unwrap(), Some(8));
+
+        tc.delete_site("1").unwrap();
+        assert!(!site.exists());
+        // Deleting a site that's already gone is not an error.
+        tc.delete_site("1").unwrap();
     }
 
     #[test]

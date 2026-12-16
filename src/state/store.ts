@@ -276,6 +276,12 @@ export type TriageRecord = {
 	session_id: string | null;
 };
 
+// A report's Playground site on disk. `size` comes formatted for display.
+export type TriageSite = { path: string; size: string };
+export type TriageSitesSummary = { count: number; size: string };
+// A triage's new-files list after a site deletion removed the files that lived in it.
+export type TriageFilesUpdate = { report_id: string; new_files: string[] };
+
 // Which WordPress the triage's Playground site runs: the nightly build of trunk, or the
 // latest stable release.
 export type TriageWpVersion = "trunk" | "latest";
@@ -322,6 +328,8 @@ export type AppState = {
 	// Whether the one-time "report contents are sent to Claude" notice has been confirmed. Gates
 	// the first triage and duplicate-check run of the app's lifetime, not of each session.
 	aiNoticeAcknowledged: boolean;
+	// Bumped whenever triage sites are deleted, so views showing a site's details re-read them.
+	triageSitesGeneration: number;
 	bootstrap: AsyncState<{ orgs: Organization[] }>;
 	programsByOrg: Record<string, AsyncState<Program[]>>;
 	// Asset filter options per program handle: the assets synced reports are filed against.
@@ -472,6 +480,7 @@ export type Action =
 	| { type: "TRIAGE_RUN_FAILED"; reportId: string; error: AppError }
 	// A triage new-file was deleted from disk; `remaining` is the pruned list to store.
 	| { type: "TRIAGE_FILE_DELETED"; reportId: string; remaining: string[] }
+	| { type: "TRIAGE_SITES_DELETED"; updates: TriageFilesUpdate[] }
 	| {
 			type: "TRIAGE_VALIDITY_LOADED";
 			entries: { id: string; validity: TriageValidity | null }[];
@@ -549,6 +558,7 @@ export const initialState: AppState = {
 	triagePrompt: null,
 	triageBotActor: null,
 	aiNoticeAcknowledged: false,
+	triageSitesGeneration: 0,
 	bootstrap: { status: "idle" },
 	programsByOrg: {},
 	assetsByProgram: {},
@@ -586,6 +596,18 @@ export const initialState: AppState = {
 	panelSizes: loadPanelSizes(readViewport()),
 	viewport: readViewport(),
 };
+
+// The record holding new_files lives in a different slot per status. Returns null for
+// idle/loading, which hold no record.
+function withNewFiles(prev: TriageState, files: string[]): TriageState | null {
+	if (prev.status === "ready") {
+		return { ...prev, result: { ...prev.result, new_files: files } };
+	}
+	if (prev.status === "running" || prev.status === "error") {
+		return prev.saved ? { ...prev, saved: { ...prev.saved, new_files: files } } : prev;
+	}
+	return null;
+}
 
 export function reducer(state: AppState, action: Action): AppState {
 	switch (action.type) {
@@ -1076,22 +1098,21 @@ export function reducer(state: AppState, action: Action): AppState {
 		}
 		case "TRIAGE_FILE_DELETED": {
 			const prev = state.triage[action.reportId];
-			if (!prev) return state;
-			// The record holding new_files lives in different slots per status. Update whichever
-			// one is present; leave idle/loading untouched (no record to prune).
-			let updated: TriageState | null = null;
-			if (prev.status === "ready") {
-				updated = { ...prev, result: { ...prev.result, new_files: action.remaining } };
-			} else if (prev.status === "running" || prev.status === "error") {
-				updated = prev.saved
-					? { ...prev, saved: { ...prev.saved, new_files: action.remaining } }
-					: prev;
-			}
+			const updated = prev ? withNewFiles(prev, action.remaining) : null;
 			if (!updated) return state;
 			return {
 				...state,
 				triage: { ...state.triage, [action.reportId]: updated },
 			};
+		}
+		case "TRIAGE_SITES_DELETED": {
+			const triage = { ...state.triage };
+			for (const u of action.updates) {
+				const prev = triage[u.report_id];
+				const updated = prev ? withNewFiles(prev, u.new_files) : null;
+				if (updated) triage[u.report_id] = updated;
+			}
+			return { ...state, triage, triageSitesGeneration: state.triageSitesGeneration + 1 };
 		}
 		case "TRIAGE_VALIDITY_LOADED": {
 			const next: Record<string, TriageValidity | null> = { ...state.triageValidityByReport };

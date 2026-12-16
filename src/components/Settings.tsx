@@ -12,6 +12,7 @@ import {
 import { type AppError, THEME_STORAGE_KEY, type Theme } from "../state/store";
 import { LogOutDialog } from "./LogOutDialog";
 import { TriagePromptField } from "./TriagePromptField";
+import { TriageSitesField } from "./TriageSitesField";
 
 type Props = {
 	open: boolean;
@@ -224,6 +225,7 @@ export function Settings({ open, onClose }: Props) {
 						disabled={busy}
 						onChange={setPromptDraft}
 					/>
+					<TriageSitesField open={open} />
 					{error && <div class="error">{error.message}</div>}
 					<div class="settings-actions">
 						<button

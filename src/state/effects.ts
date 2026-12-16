@@ -537,6 +537,23 @@ export async function stopDuplicateCheck(requestId: string) {
 	}
 }
 
+// Both rethrow so the caller can show the failure inline.
+export async function deleteTriageSite(dispatch: Dispatch, reportId: string) {
+	const remaining = await api.deleteTriageSite(reportId);
+	dispatch({
+		type: "TRIAGE_SITES_DELETED",
+		updates: [{ report_id: reportId, new_files: remaining }],
+	});
+}
+
+// Resolves to false if the user cancelled the confirmation.
+export async function deleteAllTriageSites(dispatch: Dispatch): Promise<boolean> {
+	const updates = await api.deleteAllTriageSites();
+	if (updates === null) return false;
+	dispatch({ type: "TRIAGE_SITES_DELETED", updates });
+	return true;
+}
+
 // Delete one of a report's triage new-files from disk and prune it from state. Rethrows so the
 // caller can surface a failure (e.g. a permission error) inline next to the file.
 export async function deleteTriageFile(dispatch: Dispatch, reportId: string, path: string) {
