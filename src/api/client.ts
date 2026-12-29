@@ -6,10 +6,10 @@ import type {
 	InboxRef,
 	Organization,
 	Program,
+	ProgramTeam,
 	ReportDetail,
 	ReportSummary,
 	Settings,
-	TeamMember,
 	TriageFilesUpdate,
 	TriageRecord,
 	TriageSite,
@@ -34,8 +34,8 @@ export const api = {
 	logOut: (deleteDatabase: boolean) => call<void>("log_out", { deleteDatabase }),
 	listOrganizations: () => call<Organization[]>("list_organizations"),
 	listPrograms: (orgId: string) => call<Program[]>("list_programs", { orgId }),
-	listProgramMembers: (programId: string) =>
-		call<TeamMember[]>("list_program_members", { programId }),
+	listProgramMembers: (programHandle: string, programId: string) =>
+		call<ProgramTeam>("list_program_members", { programHandle, programId }),
 	// Query the local SQLite mirror. Returns every matching report (no pagination).
 	queryReports: (query: {
 		program_handle: string;

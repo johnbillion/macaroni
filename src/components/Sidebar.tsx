@@ -16,7 +16,7 @@ export function Sidebar() {
 		: undefined;
 	const seenAssignees = handle ? (state.assigneeOptionsByProgram[handle] ?? []) : [];
 	const members = handle ? state.teamMembersByProgram[handle] : undefined;
-	const memberList = members?.status === "ready" ? members.data : [];
+	const memberList = members?.status === "ready" ? members.data.members : [];
 	const assigneeOptions = buildAssigneeOptions(seenAssignees, memberList);
 	const inboxes: AsyncState<InboxRef[]> | undefined = handle
 		? state.inboxesByProgram[handle]

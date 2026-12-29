@@ -160,8 +160,8 @@ export async function loadTeamMembers(
 ) {
 	dispatch({ type: "TEAM_MEMBERS_REQUESTED", programHandle });
 	try {
-		const members = await api.listProgramMembers(programId);
-		dispatch({ type: "TEAM_MEMBERS_SUCCEEDED", programHandle, members });
+		const team = await api.listProgramMembers(programHandle, programId);
+		dispatch({ type: "TEAM_MEMBERS_SUCCEEDED", programHandle, team });
 	} catch (e) {
 		dispatch({ type: "TEAM_MEMBERS_FAILED", programHandle, error: asError(e) });
 	}

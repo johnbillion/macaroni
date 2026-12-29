@@ -1,7 +1,7 @@
 use crate::credentials::{CredentialStore, Credentials};
 use crate::error::{AppError, AppResult};
 use crate::hackerone::{
-    AssetRef, HackerOneApi, InboxRef, Organization, Program, ReportDetail, TeamMember,
+    AssetRef, HackerOneApi, InboxRef, Organization, Program, ProgramTeam, ReportDetail,
 };
 use crate::local_db::{
     DiscussionItem, LocalQuery, ReportListItem, ReportStore, report_id_term, summary_from_detail,
@@ -101,9 +101,18 @@ pub async fn list_programs(ctx: State<'_, AppContext>, org_id: String) -> AppRes
 #[tauri::command]
 pub async fn list_program_members(
     ctx: State<'_, AppContext>,
+    program_handle: String,
     program_id: String,
-) -> AppResult<Vec<TeamMember>> {
-    ctx.api.list_program_members(&program_id).await
+) -> AppResult<ProgramTeam> {
+    let members = ctx.api.list_program_members(&program_id).await?;
+    let current_ids: Vec<String> = members.iter().map(|m| m.id.clone()).collect();
+    let member_ids = ctx
+        .reports
+        .record_team_member_ids(&program_handle, &current_ids)?;
+    Ok(ProgramTeam {
+        members,
+        member_ids,
+    })
 }
 
 // Query the local SQLite mirror. This is the app's primary report source — the frontend never
@@ -446,7 +455,7 @@ pub async fn save_zip_file(
 #[cfg(test)]
 mod report_lookup_tests {
     use super::*;
-    use crate::hackerone::{ReportPage, ReportQuery, UserRef};
+    use crate::hackerone::{ReportPage, ReportQuery, TeamMember, UserRef};
     use crate::local_db::SqliteStore;
 
     // Serves one report by id; everything else is a 404.
