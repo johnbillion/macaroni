@@ -60,7 +60,7 @@ export function DiscussionTable() {
 
 	const members = handle ? state.teamMembersByProgram[handle] : undefined;
 	const teamMemberIds = useMemo(
-		() => new Set(members?.status === "ready" ? members.data.map((m) => m.id) : []),
+		() => new Set(members?.status === "ready" ? members.data.member_ids : []),
 		[members],
 	);
 	// The query leaves team activity out before applying its limit, so a hidden row doesn't cost a

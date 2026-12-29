@@ -27,6 +27,9 @@ export type Settings = {
 export type Organization = { id: string; handle: string };
 export type Program = { id: string; handle: string };
 export type TeamMember = { id: string; username: string };
+// `members` is the live member list; `member_ids` is every id ever recorded as program team,
+// former members and deleted API users included.
+export type ProgramTeam = { members: TeamMember[]; member_ids: string[] };
 export type ReportSummary = {
 	id: string;
 	title: string;
@@ -321,7 +324,7 @@ export type AppState = {
 	// Derived locally like the inbox options, and refreshed alongside them as the sync lands
 	// reports carrying assets not seen before.
 	assetsByProgram: Record<string, AsyncState<AssetRef[]>>;
-	teamMembersByProgram: Record<string, AsyncState<TeamMember[]>>;
+	teamMembersByProgram: Record<string, AsyncState<ProgramTeam>>;
 	// Inbox filter options per program handle, derived from the inboxes seen on synced reports
 	// (HackerOne has no endpoint to enumerate a program's inboxes). Refreshed as the sync lands
 	// more reports, so newly-seen inboxes appear in the sidebar.
@@ -411,7 +414,7 @@ export type Action =
 	| { type: "ASSET_OPTIONS_SUCCEEDED"; programHandle: string; assets: AssetRef[] }
 	| { type: "ASSET_OPTIONS_FAILED"; programHandle: string; error: AppError }
 	| { type: "TEAM_MEMBERS_REQUESTED"; programHandle: string }
-	| { type: "TEAM_MEMBERS_SUCCEEDED"; programHandle: string; members: TeamMember[] }
+	| { type: "TEAM_MEMBERS_SUCCEEDED"; programHandle: string; team: ProgramTeam }
 	| { type: "TEAM_MEMBERS_FAILED"; programHandle: string; error: AppError }
 	| { type: "INBOX_OPTIONS_REQUESTED"; programHandle: string }
 	| { type: "INBOX_OPTIONS_SUCCEEDED"; programHandle: string; inboxes: InboxRef[] }
@@ -716,7 +719,7 @@ export function reducer(state: AppState, action: Action): AppState {
 				...state,
 				teamMembersByProgram: {
 					...state.teamMembersByProgram,
-					[action.programHandle]: { status: "ready", data: action.members },
+					[action.programHandle]: { status: "ready", data: action.team },
 				},
 			};
 		case "TEAM_MEMBERS_FAILED":

@@ -136,6 +136,14 @@ pub trait ReportStore: Send + Sync {
     // sidebar inbox filter — HackerOne has no endpoint to enumerate a program's inboxes, so the
     // set is derived from the inboxes seen on synced reports.
     fn distinct_inboxes(&self, program_handle: &str) -> AppResult<Vec<InboxRef>>;
+    // Record the program's current member ids, plus any API user seen acting on its reports, and
+    // return every id ever recorded for it. Organisation API users are always program-side, and
+    // catching them here keeps their id once a deleted key strips `user_type` from their activity.
+    fn record_team_member_ids(
+        &self,
+        program_handle: &str,
+        current_ids: &[String],
+    ) -> AppResult<Vec<String>>;
     // Handles of every program with reports mirrored locally, sorted. Lets the frontend pick the
     // program at launch without waiting for the HackerOne programs endpoint.
     fn distinct_program_handles(&self) -> AppResult<Vec<String>>;
@@ -256,6 +264,15 @@ CREATE TABLE IF NOT EXISTS attachment_dimensions (
     attachment_id TEXT PRIMARY KEY,
     width         INTEGER,
     height        INTEGER
+);
+
+-- Every user id ever seen on a program's member list. HackerOne drops a user from the list when
+-- they leave or their API key is deleted, but their past activity still carries the id, so the
+-- live list alone would stop recognising it as the program team's.
+CREATE TABLE IF NOT EXISTS team_members (
+    program_handle TEXT NOT NULL,
+    user_id        TEXT NOT NULL,
+    PRIMARY KEY (program_handle, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS sync_state (
@@ -979,6 +996,34 @@ impl ReportStore for SqliteStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(AppError::other)
     }
 
+    fn record_team_member_ids(
+        &self,
+        program_handle: &str,
+        current_ids: &[String],
+    ) -> AppResult<Vec<String>> {
+        let current_ids = serde_json::to_string(current_ids).map_err(AppError::other)?;
+        let c = self.conn.lock().unwrap();
+        c.execute(
+            "INSERT OR IGNORE INTO team_members (program_handle, user_id)
+             SELECT ?1, value FROM json_each(?2)
+             UNION
+             SELECT r.program_handle, json_extract(a.value, '$.actor.id')
+             FROM reports r, json_each(r.detail_json, '$.activities') a
+             WHERE r.program_handle = ?1
+               AND json_extract(a.value, '$.actor.user_type') = 'api'
+               AND json_extract(a.value, '$.actor.id') IS NOT NULL",
+            params![program_handle, current_ids],
+        )
+        .map_err(AppError::other)?;
+        let mut stmt = c
+            .prepare("SELECT user_id FROM team_members WHERE program_handle = ?1 ORDER BY user_id")
+            .map_err(AppError::other)?;
+        let rows = stmt
+            .query_map(params![program_handle], |row| row.get::<_, String>(0))
+            .map_err(AppError::other)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(AppError::other)
+    }
+
     fn distinct_program_handles(&self) -> AppResult<Vec<String>> {
         let c = self.conn.lock().unwrap();
         let mut stmt = c
@@ -1122,7 +1167,8 @@ impl ReportStore for SqliteStore {
         let c = self.conn.lock().unwrap();
         c.execute_batch(
             "DELETE FROM reports; DELETE FROM assets; DELETE FROM inboxes;
-                        DELETE FROM attachment_dimensions; DELETE FROM sync_state;",
+                        DELETE FROM attachment_dimensions; DELETE FROM team_members;
+                        DELETE FROM sync_state;",
         )
         .map_err(AppError::other)?;
         // Deleting rows only marks their pages free — the report text stays in the file (and its
@@ -2591,6 +2637,47 @@ mod tests {
             .map(|c| activity_id(&c.activity).to_string())
             .collect();
         assert_eq!(ids, ["team", "h1", "hacker", "system"]);
+    }
+
+    #[test]
+    fn record_team_member_ids_keeps_former_members_and_api_users() {
+        let s = store();
+        let one = summary("1", "One", "new", None);
+        s.upsert_summaries("wp", std::slice::from_ref(&one))
+            .unwrap();
+        let by = |id: &str, user_id: &str, user_type: Option<&str>| {
+            let mut a = comment(id, "2024-03-01T00:00:00.000Z", "hi", false);
+            if let Activity::Comment { actor, .. } = &mut a {
+                *actor = Some(UserRef {
+                    id: user_id.into(),
+                    username: user_id.into(),
+                    name: None,
+                    profile_picture_url: None,
+                    user_type: user_type.map(Into::into),
+                });
+            }
+            a
+        };
+        s.upsert_detail(&detail_with_activities(
+            &one,
+            vec![
+                by("a", "api-user", Some("api")),
+                by("b", "hacker", Some("hacker")),
+                by("c", "untyped", None),
+            ],
+        ))
+        .unwrap();
+
+        let ids = s
+            .record_team_member_ids("wp", &["m1".into(), "m2".into()])
+            .unwrap();
+        assert_eq!(ids, ["api-user", "m1", "m2"]);
+
+        // m1 has left the member list but stays recorded; another program's list is separate.
+        let ids = s.record_team_member_ids("wp", &["m2".into()]).unwrap();
+        assert_eq!(ids, ["api-user", "m1", "m2"]);
+        let ids = s.record_team_member_ids("other", &["m3".into()]).unwrap();
+        assert_eq!(ids, ["m3"]);
     }
 
     #[test]

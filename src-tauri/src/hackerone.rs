@@ -115,6 +115,15 @@ pub struct TeamMember {
     pub username: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ProgramTeam {
+    /// The live member list, for the assignee filter.
+    pub members: Vec<TeamMember>,
+    /// Every user id recorded as program team, former members included, for telling team
+    /// activity apart.
+    pub member_ids: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageDimensions {
     pub width: u32,

@@ -262,7 +262,7 @@ function ReportView() {
 	const handle = state.filters.programHandle ?? null;
 	const members = handle ? state.teamMembersByProgram[handle] : undefined;
 	const teamMemberIds: Set<string> =
-		members?.status === "ready" ? new Set(members.data.map((m) => m.id)) : new Set();
+		members?.status === "ready" ? new Set(members.data.member_ids) : new Set();
 
 	return (
 		<>
