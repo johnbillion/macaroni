@@ -136,6 +136,8 @@ pub fn run() {
             );
             local_db::exclude_from_backups(&db_path);
             let settings = Arc::new(FileSettingsStore::new(data_dir.join("settings.json")));
+            // Before the first inbox query, so the bot's verdicts are right from the first paint.
+            commands::record_triage_bot_accounts(&*settings, &*reports);
 
             let sync_running = Arc::new(AtomicBool::new(false));
             let sync_cancel = Arc::new(AtomicBool::new(false));

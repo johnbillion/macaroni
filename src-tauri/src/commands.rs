@@ -254,6 +254,7 @@ pub async fn start_report_sync(
     ctx: State<'_, AppContext>,
     program_handle: String,
 ) -> AppResult<()> {
+    record_triage_bot_accounts(&*ctx.settings, &*ctx.reports);
     let api = ctx.api.clone();
     let store = ctx.reports.clone();
     let running = ctx.sync_running.clone();
@@ -323,6 +324,17 @@ pub async fn get_settings(ctx: State<'_, AppContext>) -> AppResult<Settings> {
     ctx.settings.load()
 }
 
+// Best-effort: without it the bot is still recognised by its current username.
+pub fn record_triage_bot_accounts(settings: &dyn SettingsStore, reports: &dyn ReportStore) {
+    let recorded = settings.load().and_then(|s| match s.triage_bot_actor {
+        Some(username) => reports.record_triage_bot_accounts(&username),
+        None => Ok(()),
+    });
+    if let Err(e) = recorded {
+        log::error!("couldn't record the triage bot's accounts: {e}");
+    }
+}
+
 // An empty/whitespace string (or null) clears it, which hides the triage bot's verdicts.
 #[tauri::command]
 pub async fn set_triage_bot_actor(
@@ -332,6 +344,7 @@ pub async fn set_triage_bot_actor(
     let mut settings = ctx.settings.load()?;
     settings.triage_bot_actor = actor.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     ctx.settings.save(&settings)?;
+    record_triage_bot_accounts(&*ctx.settings, &*ctx.reports);
     Ok(settings)
 }
 

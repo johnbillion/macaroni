@@ -144,6 +144,10 @@ pub trait ReportStore: Send + Sync {
         program_handle: &str,
         current_ids: &[String],
     ) -> AppResult<Vec<String>>;
+    // Record the id of every account seen acting under the triage bot's username. HackerOne renames
+    // an API user when its key is deleted, so this has to run before a sync can replace the last
+    // activity that still carries the old username.
+    fn record_triage_bot_accounts(&self, username: &str) -> AppResult<()>;
     // Handles of every program with reports mirrored locally, sorted. Lets the frontend pick the
     // program at launch without waiting for the HackerOne programs endpoint.
     fn distinct_program_handles(&self) -> AppResult<Vec<String>>;
@@ -273,6 +277,13 @@ CREATE TABLE IF NOT EXISTS team_members (
     program_handle TEXT NOT NULL,
     user_id        TEXT NOT NULL,
     PRIMARY KEY (program_handle, user_id)
+);
+
+-- Every user id seen acting under a triage bot username. See `record_triage_bot_accounts`.
+CREATE TABLE IF NOT EXISTS triage_bot_accounts (
+    username TEXT NOT NULL,
+    user_id  TEXT NOT NULL,
+    PRIMARY KEY (username, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS sync_state (
@@ -591,6 +602,16 @@ fn like_pattern(term: &str) -> String {
     format!("%{escaped}%")
 }
 
+// SQL test for whether an activity is by the triage bot whose username is bound to `username`. The
+// username is matched as well as the recorded ids, so a new account counts before it's recorded.
+fn by_triage_bot(activity: &str, username: &str) -> String {
+    format!(
+        "(coalesce(json_extract({activity}, '$.actor.username'), '') = {username}
+          OR coalesce(json_extract({activity}, '$.actor.id'), '') IN
+             (SELECT user_id FROM triage_bot_accounts WHERE username = {username}))"
+    )
+}
+
 // The report number a search asks for, when the whole search is one: digits only, with the `#`
 // HackerOne prefixes report numbers with allowed. Anything else is a keyword search.
 pub fn report_id_term(keyword: &str) -> Option<&str> {
@@ -774,8 +795,9 @@ impl ReportStore for SqliteStore {
                 let bot_comment = |activity: &str| {
                     format!(
                         "json_extract({activity}, '$.type') = 'comment'
-                         AND json_extract({activity}, '$.actor.username') = ?2
+                         AND {}
                          AND json_extract({activity}, '$.message') LIKE '%{}%'",
+                        by_triage_bot(activity, "?2"),
                         triage_bot::COMMENT_MARKER
                     )
                 };
@@ -937,9 +959,10 @@ impl ReportStore for SqliteStore {
                        AND substr(coalesce(json_extract(a.value, '$.actor.username'), ''), 1, 3) <> 'h1_'
                        AND coalesce(json_extract(a.value, '$.actor.user_type'), '') <> 'automation'
                    )
-                   AND (?4 IS NULL OR coalesce(json_extract(a.value, '$.actor.username'), '') <> ?4)
+                   AND (?4 IS NULL OR NOT {by_bot})
                  ORDER BY json_extract(a.value, '$.created_at') DESC
-                 LIMIT ?2"
+                 LIMIT ?2",
+                by_bot = by_triage_bot("a.value", "?4"),
             ))
             .map_err(AppError::other)?;
         let rows = stmt
@@ -1022,6 +1045,20 @@ impl ReportStore for SqliteStore {
             .query_map(params![program_handle], |row| row.get::<_, String>(0))
             .map_err(AppError::other)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(AppError::other)
+    }
+
+    fn record_triage_bot_accounts(&self, username: &str) -> AppResult<()> {
+        let c = self.conn.lock().unwrap();
+        c.execute(
+            "INSERT OR IGNORE INTO triage_bot_accounts (username, user_id)
+             SELECT DISTINCT ?1, json_extract(a.value, '$.actor.id')
+             FROM reports r, json_each(r.detail_json, '$.activities') a
+             WHERE json_extract(a.value, '$.actor.username') = ?1
+               AND json_extract(a.value, '$.actor.id') IS NOT NULL",
+            params![username],
+        )
+        .map_err(AppError::other)?;
+        Ok(())
     }
 
     fn distinct_program_handles(&self) -> AppResult<Vec<String>> {
@@ -1168,7 +1205,7 @@ impl ReportStore for SqliteStore {
         c.execute_batch(
             "DELETE FROM reports; DELETE FROM assets; DELETE FROM inboxes;
                         DELETE FROM attachment_dimensions; DELETE FROM team_members;
-                        DELETE FROM sync_state;",
+                        DELETE FROM triage_bot_accounts; DELETE FROM sync_state;",
         )
         .map_err(AppError::other)?;
         // Deleting rows only marks their pages free — the report text stays in the file (and its
@@ -2490,6 +2527,73 @@ mod tests {
         let rows = verdicts(None);
         assert_eq!(rows["1"], None);
         assert_eq!(rows["2"], None);
+    }
+
+    #[test]
+    fn triage_bot_is_recognised_after_its_account_is_renamed() {
+        use crate::triage_bot::Verdict;
+
+        let by = |id: &str, user_id: &str, username: &str, message: &str| {
+            let mut a = comment(id, "2026-12-28T00:00:00.000Z", message, true);
+            if let Activity::Comment {
+                actor: Some(actor), ..
+            } = &mut a
+            {
+                actor.id = user_id.into();
+                actor.username = username.into();
+            }
+            a
+        };
+        let duplicate = "Bot auto-triage — **Verdict: Duplicate**";
+        let informative = "Bot auto-triage — **Verdict: Informative**";
+        let s = store();
+        let one = summary("1", "One", "new", None);
+        let two = summary("2", "Two", "new", None);
+        s.upsert_summaries("wp", &[one.clone(), two.clone()])
+            .unwrap();
+        s.upsert_detail(&detail_with_activities(
+            &one,
+            vec![by("c1", "old", "bot", duplicate)],
+        ))
+        .unwrap();
+        s.record_triage_bot_accounts("bot").unwrap();
+
+        // The key is deleted, which renames the old account, and a new account takes the username.
+        s.upsert_detail(&detail_with_activities(
+            &one,
+            vec![
+                by("c1", "old", "api_deleted", duplicate),
+                by("c2", "hacker", "hacker", "hi"),
+                event_at("system", "bug-triaged", "2026-12-27T00:00:00.000Z"),
+            ],
+        ))
+        .unwrap();
+        s.upsert_detail(&detail_with_activities(
+            &two,
+            vec![by("c3", "new", "bot", informative)],
+        ))
+        .unwrap();
+
+        let verdicts: HashMap<_, _> = s
+            .query(&LocalQuery {
+                program_handle: "wp".into(),
+                triage_bot_actor: Some("bot".into()),
+                ..Default::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.summary.id, r.triage_bot))
+            .collect();
+        assert_eq!(verdicts["1"], Some(Verdict::Duplicate));
+        assert_eq!(verdicts["2"], Some(Verdict::Informative));
+
+        let ids: Vec<String> = s
+            .recent_discussion("wp", 100, &[], Some("bot"))
+            .unwrap()
+            .into_iter()
+            .map(|c| activity_id(&c.activity).to_string())
+            .collect();
+        assert_eq!(ids, ["c2", "system"]);
     }
 
     #[test]

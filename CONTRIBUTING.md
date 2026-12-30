@@ -59,6 +59,8 @@ The discussion view (the second tab in the top bar) is a second read of the same
 
 Who counts as program team is decided by user id, against every id ever recorded in the `team_members` table, not just the live member list. HackerOne drops a user from `GET /programs/{id}/members` when they leave or their API key is deleted, and a deleted API user is also renamed and loses its `user_type`, but its past activity keeps the same actor id. Each `list_program_members` call records the live member ids plus any actor seen in the mirror with `user_type: "api"` (organisation API users are always program-side), and returns both the live list (for the assignee filter) and every recorded id (for the team checks in the activity log and the discussion view).
 
+The triage bot is recognised in a similar way. Settings holds its username, and the `triage_bot_accounts` table holds every user id seen acting under that username, so its old comments still count after its API key is replaced and the old account is renamed. `record_triage_bot_accounts` fills the table at launch, at the start of each sync, and when the setting changes. The inbox's triage bot column and the discussion view match on either the current username or a recorded id. Wiping the database loses the recorded ids, and an account that has already been renamed can't be linked to the username again.
+
 A report's asset and inboxes are each stored once, in the `assets` and `inboxes` tables keyed on their HackerOne ids. The report's `summary_json` holds only `asset_id` and `inbox_ids`, and reads join the names back in, so a renamed asset or inbox shows its new name on every report as soon as any one of them is re-fetched.
 
 Image attachments get their pixel size the same way. HackerOne's attachment record carries no dimensions, so after a report's detail is stored (by the sync backfill or `get_report`) `attachments::probe_images` fetches the first 256 KB of each not-yet-probed `image/*` attachment from its presigned URL and reads the size out of the file header with the `imagesize` crate. The result lives in the `attachment_dimensions` table keyed on the attachment id, never in `detail_json`; `get_detail`, `recent_discussion`, and `get_report` join it back onto each `Attachment` as `dimensions`. A probe that gets a definitive non-answer (a 4xx, or bytes that aren't an image, which happens because the API's `content_type` is unreliable) stores a row with NULL width and height so the attachment is never fetched again; a transport error stores nothing and the next sync retries. The frontend puts the size on the `<img>` as `width`/`height` plus an inline width scaled to the CSS limits, so the box is reserved before the image loads.
@@ -75,6 +77,8 @@ The API credentials live in the same keychain item as the database key, under `.
 CREDS="$(security find-generic-password -s com.johnbillion.macaroni -a default -w | jq -r '.credentials | "\(.username):\(.token)"')"
 curl -s -u "$CREDS" -H 'Accept: application/json' 'https://api.hackerone.com/v1/reports/2793672' | jq .
 ```
+
+API users are renamed to `api_<random>` when their key is deleted, but keep their user id.
 
 Program-scoped endpoints take the program's numeric id, not its handle (`/programs/wordpress/...` returns `null` data). Look it up with `GET /me/programs`; the WordPress program is `55`.
 
