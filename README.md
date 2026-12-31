@@ -38,7 +38,7 @@ The report list can be manually refreshed if necessary via the reload button at 
 
 ### Filtering
 
-Reports can be filtered and searched from the sidebar. There are no pagination controls, all matching results are always shown.
+Reports can be filtered and searched from the sidebar. There are no pagination controls, all matching results are always shown. The filters and search you last used are restored when you reopen the app, and logging out resets them.
 
 ### Discussion view
 

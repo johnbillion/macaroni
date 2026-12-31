@@ -24,7 +24,7 @@ import {
 	reloadCachedReportDetail,
 	startReportSync,
 } from "../state/effects";
-import type { SyncStatus } from "../state/store";
+import { type SyncStatus, saveFilters } from "../state/store";
 import { CredentialsGate } from "./CredentialsGate";
 import { DetailPanel } from "./DetailPanel";
 import { DiscussionTable } from "./DiscussionTable";
@@ -408,6 +408,10 @@ export function App() {
 	useEffect(() => {
 		localStorage.setItem("macaroni.panelSizes", JSON.stringify(state.panelSizes));
 	}, [state.panelSizes]);
+
+	useEffect(() => {
+		saveFilters(state.filters);
+	}, [state.filters]);
 
 	// Persist the accumulated assignee filter options so the sidebar list survives a restart —
 	// the reducer returns the same reference when nothing new was learned, so this only writes

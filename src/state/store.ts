@@ -1,5 +1,10 @@
 import { pillFor, stateFromBugKind } from "../utils/pill";
-import { DEFAULT_SEVERITY_KEYS, DEFAULT_STATE_KEYS } from "./filters";
+import {
+	ALL_SEVERITY_KEYS,
+	ALL_STATE_KEYS,
+	DEFAULT_SEVERITY_KEYS,
+	DEFAULT_STATE_KEYS,
+} from "./filters";
 
 export type AppError =
 	| { kind: "unauthorized"; message: string }
@@ -530,6 +535,51 @@ function loadAssigneeOptions(): Record<string, AssigneeOption[]> {
 	return {};
 }
 
+const FILTERS_STORAGE_KEY = "macaroni.filters";
+
+function defaultFilters(): AppState["filters"] {
+	return {
+		states: [...DEFAULT_STATE_KEYS],
+		severities: [...DEFAULT_SEVERITY_KEYS],
+		assets: [],
+		assignees: [],
+		inboxes: [],
+		search: "",
+		searchWholeWords: false,
+	};
+}
+
+function loadFilters(): AppState["filters"] {
+	const out = defaultFilters();
+	try {
+		const raw = localStorage.getItem(FILTERS_STORAGE_KEY);
+		if (!raw) return out;
+		const parsed = JSON.parse(raw) as Partial<Record<keyof AppState["filters"], unknown>>;
+		const strings = (value: unknown, fallback: string[]) =>
+			Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : fallback;
+		// Unknown state and severity keys have no checkbox, so they couldn't be unticked.
+		out.states = strings(parsed.states, out.states).filter((k) => ALL_STATE_KEYS.includes(k));
+		out.severities = strings(parsed.severities, out.severities).filter((k) =>
+			ALL_SEVERITY_KEYS.includes(k),
+		);
+		out.assets = strings(parsed.assets, out.assets);
+		out.assignees = strings(parsed.assignees, out.assignees);
+		out.inboxes = strings(parsed.inboxes, out.inboxes);
+		if (typeof parsed.search === "string") out.search = parsed.search;
+		if (typeof parsed.searchWholeWords === "boolean") {
+			out.searchWholeWords = parsed.searchWholeWords;
+		}
+	} catch {}
+	return out;
+}
+
+// The org and program are left out because they're picked afresh from the mirror and the API on
+// every launch.
+export function saveFilters(filters: AppState["filters"]) {
+	const { orgId: _orgId, programHandle: _programHandle, ...facets } = filters;
+	localStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(facets));
+}
+
 export const initialState: AppState = {
 	credentials: "unknown",
 	username: null,
@@ -544,15 +594,7 @@ export const initialState: AppState = {
 	inboxesByProgram: {},
 	statesByProgram: {},
 	assigneeOptionsByProgram: loadAssigneeOptions(),
-	filters: {
-		states: [...DEFAULT_STATE_KEYS],
-		severities: [...DEFAULT_SEVERITY_KEYS],
-		assets: [],
-		assignees: [],
-		inboxes: [],
-		search: "",
-		searchWholeWords: false,
-	},
+	filters: loadFilters(),
 	reports: { status: "idle" },
 	reportsReplaceCount: 0,
 	view: loadView(),
@@ -599,6 +641,8 @@ export function reducer(state: AppState, action: Action): AppState {
 			return {
 				...initialState,
 				credentials: "missing",
+				// initialState holds the filters restored at launch, which belong to the old account.
+				filters: defaultFilters(),
 				// The prompt is a machine-local preference, not tied to the account — keep it
 				// across a logout the same way panel layout survives.
 				triagePrompt: state.triagePrompt,
